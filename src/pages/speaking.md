@@ -21,3 +21,9 @@ This talk tells a real‑world story of migrating a sizable on‑premises Postgr
 In this session, I guide you through the fascinating world of "everything as code." We start with the foundations -- basic software -- and gradually build up to modern practices like Configuration as Code, Infrastructure as Code, and even Observability as Code. Along the way, we trace how the idea of codifying concepts has evolved, showing how it brings reliability, consistency, and automation to everyday work.
 
 Expect a light-hearted lecture with a natural, story-like flow rather than a dry deep dive. Throughout the journey, I show practical demo examples that connect the dots and show how these approaches work in real life. Whether you're new to these ideas or already familiar with them, you'll walk away with a clearer picture of why "as code" is more than just a buzzword -- and how we arrived at where we are today.
+
+## Centralized Cross-Account EKS Observability
+
+*Level 200 (Intermediate) • [Sessionize](https://sessionize.com/s/hatedabamboo/centralized-cross-account-eks-observability/193002) • [Article](https://notes.hatedabamboo.me/centralized-cross-account-eks-monitoring/)*
+
+Complex systems require extensive monitoring and observability. Systems as complex as Kubernetes clusters have so many moving parts that sometimes it's a task and a half just to configure their monitoring properly. This talk is all about cross-account observability for multiple EKS clusters. It explores various implementation options, outlines the pros and cons of each approach, and takes a close look at one of them. Whether you’re an aspiring engineer seeking best-practice advice, a seasoned professional ready to disagree with everything, or a manager looking for ways to optimize costs, this talk might be just right for you.
