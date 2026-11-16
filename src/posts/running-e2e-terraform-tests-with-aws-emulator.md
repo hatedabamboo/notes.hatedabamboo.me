@@ -1,5 +1,5 @@
 ---
-title: "Running E2E Terraform tests with AWS Emulator"
+title: "Testing Terraform with AWS Emulator"
 date: 2026-11-12
 tags:
   - aws
@@ -18,7 +18,7 @@ Terraform plan passes and shows all green and all the necessary resource changes
 
 The problem with the difference between plan and apply jobs is that plan can't possibly emulate every actual API call against a live infrastructure. It's a safe assumption based on the static declarations we put into it – the order of application, the necessary parameters, the proper configuration values. These mock calls can't know for a fact that you already have a resource in AWS called "my-bucket-asdasdasd" or that you're trying to upgrade a PostgreSQL RDS instance from version 14 to version 18 without an explicit "apply immediately" flag. One may argue that one can always try to apply changes locally, but this kinda undermines the whole automation workflow. So what is the answer?
 
-There are multiple tools that can emulate AWS services either [partially](https://github.com/guenter/aws-oss-alternatives) or in [full](https://ministack.org/), but what they lack is the actual knowledge of the service architecture. It may be similar, but it won't be authentic, and sometimes this small difference may cause a lot of problems. After all, what can be the closest to an AWS API, if not the same AWS API, but ethemeral?
+There are multiple tools that can emulate AWS services either [partially](https://github.com/guenter/aws-oss-alternatives) or in [full](https://ministack.org/), but what they lack is the actual knowledge of the service architecture. It may be similar, but it won't be authentic, and sometimes this small difference may cause a lot of problems. After all, what can be the closest to an AWS API, if not the same AWS API, but ephemeral?
 
 ## AWS Emulator
 
@@ -26,7 +26,7 @@ The benefit of the AWS Emulator is that it's a self-contained binary (or Docker 
 
 ### Running Terraform against local AWS Emulator
 
-Let's start with a local setup and see how we can utilize AWS Emulator with the actual Terraform code. All code is available in my example [GitHub repository](https://github.com/hatedabamboo/TODOfillme).
+Let's start with a local setup and see how we can utilize AWS Emulator with the actual Terraform code. All code is available in my example [GitHub repository](https://github.com/hatedabamboo/terraform-tests-with-aws-emulator).
 
 First up, installation. You can either install aws-emulator via [package manager](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-linux.html), or build it [with Docker](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started-docker.html). I'll use Docker to keep my system clear of *yet another* package:
 
@@ -45,7 +45,7 @@ This emulator collects usage and error telemetry: enabled (on by default; opt ou
 {"timestamp":"2026-11-12T14:51:16.270659Z","level":"WARN","fields":{"message":"request authentication is off: the emulator accepts any request, signed or not; start it with -a on to require signatures","bind_address":"0.0.0.0"},"target":"aws_emulator_server"}
 ```
 
-And it's up and running! In the example above I set the container to live without limits (official AWS documentation proposes to set memory and swap limits: `--memory=2g --memory-swap=2g`, which we will use later in the CI setup, but for local that's fine). I also disabled authorization (flag `-a off`) to simplify things a bit.
+And it's up and running! In the example above I set the container to live without limits (official AWS documentation proposes to set memory and swap limits: `--memory=2g --memory-swap=2g`, but for local that's fine). I also disabled authorization (flag `-a off`) to simplify things a bit.
 
 To be sure aws-emulator is up and running, let's query the admin endpoint:
 
@@ -110,7 +110,7 @@ Let's proceed and test our setup. (I'll omit full terraform output otherwise thi
 
 ```bash
 $ cd terraform/
-$ tf init
+$ terraform init
 Initializing the backend...
 ...
 Terraform has been successfully initialized!
@@ -151,13 +151,21 @@ And apply also works! Amazing!
 
 Sadly, the running aws-emulator container doesn't show in its logs which API requests it receives and what's happening under the hood, but I guess the tool is good enough as it is.
 
+When you're done, stop the container:
+
+```bash
+$ docker stop dcc416f234aaa3ec2966c9e8dcde7870f8d03057ec8a465cb8960617af82e501
+```
+
+A container started with `--rm` removes itself after stopping, so no additional cleanup is needed. And as for the emulator -- it stores its state in memory, so each container restart drops all record of previous actions and any stale state.
+
 ### Running Terraform against AWS Emulator in CI pipeline
 
 Now for the real test: can we wrap the desired logic inside a CI pipeline? Let's think.
 
 For successful invocation in the pipeline we will need almost everything the same, but we will be limited by time (the faster -- the better, and overall reasonable timeouts) and resources.
 
-The workflow with `terraform apply` against aws-emulator is shown down below. For it I decided to try out package manager installation (builders are ephemeral anyway) and proper authentication. Full workflow with actual successful runs can be found in the example [GitHub repository](https://TODOfillmein).
+The workflow with `terraform apply` against aws-emulator is shown down below. For it I decided to try out package manager installation (builders are ephemeral anyway) and proper authentication. Full workflow with actual successful runs can be found in the example [GitHub repository](https://github.com/hatedabamboo/terraform-tests-with-aws-emulator).
 
 ```yaml
 ---
@@ -225,6 +233,52 @@ jobs:
 ```
 
 This is a crude excerpt of the actual glorious workflow file that outlines the most important steps: emulator installation, terraform setup, plan and apply. On the example terraform architecture the whole pipeline took 1m25s, which is okay in my opinion, but there is room for improvement: sprinkle some caching on top, leave validation, format check for local hooks, etc.
+
+## Running a deliberately failing apply job
+
+It's always nice when code someone wrote on the internet works from the start after you copy-paste it onto your machine. That's why I always run the described processes myself -- building, testing, fixing, retrying -- before publishing an article. But showing only the positive scenarios creates a false sense of trust in the tool.
+
+Let's break something on purpose.
+
+In the example codebase I added a variable that, when enabled, makes the stack try to deploy a resource with an erroneous declaration. It will pass the plan job, but fail on apply.
+
+```hcl
+variable "enable_failure_demo" {
+  description = "Create a DynamoDB table with an invalid name."
+  type        = bool
+  default     = false
+}
+```
+
+Setting this variable to true at runtime will break our stack. Let's see:
+
+```bash
+$ cd terraform/
+$ terraform init
+Initializing the backend...
+...
+$ terraform plan -var 'enable_failure_demo=true'
+...
+Plan: 16 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+...
+  + failure_demo_table_arn = (known after apply)
+...
+$ terraform apply -auto-approve -var 'enable_failure_demo=true'
+...
+╷
+│ Error: creating AWS DynamoDB Table (ab): operation error DynamoDB: CreateTable, https response error StatusCode: 400, RequestID: 4TLD3XUB94783KNA4C76L8BEZ26UU8LS4IBN2IEKZJLAK4NMVTQ4, api error ValidationException: 1 validation error detected: Value 'ab' at 'tableName' failed to satisfy constraint: Member must have length greater than or equal to 3
+│
+│   with aws_dynamodb_table.bad_name[0],
+│   on dynamodb.tf line 10, in resource "aws_dynamodb_table" "bad_name":
+│   10: resource "aws_dynamodb_table" "bad_name" {
+│
+```
+
+And there we have it. The exact issue that arises only against actual API calls and not during a plan job.
+
+For scenarios exactly like this, the emulator is priceless.
 
 ## Limitations and considerations
 
