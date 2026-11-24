@@ -14,6 +14,12 @@ Terraform plan passes and shows all green and all the necessary resource changes
 
 ![Title image](/assets/terraform-tests-with-aws-emulator.webp)
 
+::: warning "Hello, Hacker News!"
+
+    This post became popular on [Hacker News](https://news.ycombinator.com/item?id=50599309), for which I'm super grateful! If you liked this post, feel free to explore more of my stuff. I write rarely, but my posts are always 100% human-written and I illustrate them myself. You can also subscribe via [RSS](https://notes.hatedabamboo.me/feed.xml) or follow my [Telegram channel](https://t.me/hatedabamboo_notes).
+
+:::
+
 ## Defining the problem
 
 The problem with the difference between plan and apply jobs is that plan can't possibly emulate every actual API call against a live infrastructure. It's a safe assumption based on the static declarations we put into it – the order of application, the necessary parameters, the proper configuration values. These mock calls can't know for a fact that you already have a resource in AWS called "my-bucket-asdasdasd" or that you're trying to upgrade a PostgreSQL RDS instance from version 14 to version 18 without an explicit "apply immediately" flag. One may argue that one can always try to apply changes locally, but this kinda undermines the whole automation workflow. So what is the answer?
