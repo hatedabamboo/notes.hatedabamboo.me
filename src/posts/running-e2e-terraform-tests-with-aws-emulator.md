@@ -14,9 +14,9 @@ Terraform plan passes and shows all green and all the necessary resource changes
 
 ![Title image](/assets/terraform-tests-with-aws-emulator.webp)
 
-::: warning "Hello, Hacker News!"
+::: warning Hello, Hacker News!
 
-    This post became popular on [Hacker News](https://news.ycombinator.com/item?id=50599309), for which I'm super grateful! If you liked this post, feel free to explore more of my stuff. I write rarely, but my posts are always 100% human-written and I illustrate them myself. You can also subscribe via [RSS](https://notes.hatedabamboo.me/feed.xml) or follow my [Telegram channel](https://t.me/hatedabamboo_notes).
+    This post became popular on [Hacker News](https://news.ycombinator.com/item?id=50599309), for which I'm super grateful! If you liked this post, feel free to explore more of my stuff. I write rarely, but my posts are always 100% human-written and I illustrate them myself. You can also subscribe via [RSS](https://notes.hatedabamboo.me/feed.xml) or follow my [Telegram channel](https://t.me/hatedabamboo_notes). But most importantly, thank you for coming!
 
 :::
 
