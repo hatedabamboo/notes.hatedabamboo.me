@@ -2,6 +2,7 @@
 title: "Advent of Sysadmin 2026"
 date: 2026-12-04
 tags:
+  - aws
   - docker
   - linux
   - redis
@@ -13,7 +14,7 @@ Welcome back to another year of Advent challenges!
 
 For some reason I thought Advent of Sysadmin this year would start 12 days before Christmas, but I was hugely mistaken. So here I am, 4 days in, only now bringing us up to speed. If you've been waiting to solve yet another set of awesome challenges this year, welcome, and let's have fun together!
 
-*Task from December 1 is now available!*
+*Task from December 3 is now available!*
 
 <!-- more -->
 
@@ -133,6 +134,409 @@ OK
 ```
 
 But where's the fun in that?
+
+## Tromso: The pipeline keeps dying
+
+::: note Description
+
+    Your CI job on this host is `/home/admin/pipeline/run-pipeline`. It should print `pipeline completed` and leave */home/admin/pipeline/out/DONE*. Instead it is terminated before it finishes.
+    
+    Something on the box is sending it a fatal signal. There are many maintenance helpers and watchdogs running; most of them look guilty. Find the real culprit, stop it permanently (survive reboot), and make the pipeline succeed. 
+
+:::
+
+The task sounds like a real issue, which means it should be a lot of fun to explore! Right from the start, let's try to find the culprit the easy way:
+
+```bash
+admin@i-0ff283ce8b68bc7a3:~$ sudo strace ./pipeline/run-pipeline 
+execve("./pipeline/run-pipeline", ["./pipeline/run-pipeline"], 0x7ffff6d6e220 /* 14 vars */) = 0
+...
+--- SIGUSR1 {si_signo=SIGUSR1, si_code=SI_USER, si_pid=829, si_uid=0} ---
+--- SIGWINCH {si_signo=SIGWINCH, si_code=SI_USER, si_pid=829, si_uid=0} ---
+restart_syscall(<... resuming interrupted clock_nanosleep ...>) = ?
++++ killed by SIGKILL +++
+Killed
+```
+
+Here we have a pid of the process that killed our pipeline. Let's see what it is and if stopping it will help solve the task. (The task definition explicitly mentions that the solution must survive the reboot, so if the malicious actor is a systemd unit it should be not just stopped, but disabled.)
+
+```bash
+admin@i-0ff283ce8b68bc7a3:~$ ps auxf | grep 829
+admin      25338  0.0  0.4   4064  2112 pts/0    S<+  10:59   0:00      \_ grep 829
+root         829  1.2  0.3   2552  1484 ?        S    10:56   0:01  \_ /usr/local/libexec/noise-farm
+admin@i-0ff283ce8b68bc7a3:~$ systemctl status noise-farm
+● noise-farm.service - Background worker noise farm
+     Loaded: loaded (/etc/systemd/system/noise-farm.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2026-12-05 10:56:49 UTC; 2min 54s ago
+     ...
+
+Dec 05 10:56:49 i-0ff283ce8b68bc7a3 systemd[1]: Started noise-farm.service - Background worker noise farm.
+admin@i-0ff283ce8b68bc7a3:~$ sudo systemctl stop noise-farm
+admin@i-0ff283ce8b68bc7a3:~$ sudo systemctl disable noise-farm
+Removed '/etc/systemd/system/multi-user.target.wants/noise-farm.service'.
+admin@i-0ff283ce8b68bc7a3:~$ sudo strace ./pipeline/run-pipeline 
+execve("./pipeline/run-pipeline", ["./pipeline/run-pipeline"], 0x7ffe88f56530 /* 14 vars */) = 0
+...
++++ killed by SIGKILL +++
+Killed
+```
+
+And no, this was a false lead. Smort!
+
+Okay. Let's have a look at which units are running in the system.
+
+```bash
+admin@i-0ff283ce8b68bc7a3:~$ systemctl status
+● i-0ff283ce8b68bc7a3
+...
+   CGroup: /
+           ├─init.scope
+           │ └─1 /sbin/init
+           └─system.slice
+             ├─apt-daily-upgrade.service
+             │ ├─48977 /bin/sh /usr/lib/apt/apt.systemd.daily install
+             │ ├─48982 /bin/sh /usr/lib/apt/apt.systemd.daily lock_is_held install
+             │ ├─49054 /usr/bin/python3 /usr/bin/unattended-upgrade
+             │ ├─53038 /usr/lib/apt/methods/mirror+file
+             │ ├─53044 /usr/lib/apt/methods/file
+             │ └─53050 /usr/lib/apt/methods/https
+             ├─build-watchdog.service
+             │ ├─  751 /bin/bash /usr/local/libexec/decoy-loop build-watchdog stale-build orphan-job
+             │ └─63750 sleep 0.4
+             ├─cache-sync.service
+             │ ├─  752 /bin/bash /usr/local/libexec/decoy-loop cache-sync builder-tmp ccache-agent
+             │ └─63755 sleep 0.4
+...
+```
+
+Hmm, that's a loot of daemons with the same suspicious executable name "decoy-loop". Most likely they are also false leads, but worth a try to check whether either of them is the actual daemon preventing us from running the pipeline executable.
+
+```bash
+admin@i-0ff283ce8b68bc7a3:~$ systemctl status | grep decoy-loop
+             │ ├─  751 /bin/bash /usr/local/libexec/decoy-loop build-watchdog stale-build orphan-job
+             │ ├─  752 /bin/bash /usr/local/libexec/decoy-loop cache-sync builder-tmp ccache-agent
+             │ └─62960 grep decoy-loop
+             │ ├─  776 /bin/bash /usr/local/libexec/decoy-loop oom-proxy memhog balloon
+             │ ├─  778 /bin/bash /usr/local/libexec/decoy-loop pipeline-guard pipeline-helper run-pipeline.bak
+             │ ├─  779 /bin/bash /usr/local/libexec/decoy-loop reaperd zombie-shim defunct-helper
+             │ ├─  786 /bin/bash /usr/local/libexec/decoy-loop sig-broker maint-agent fleet-ctl
+               ├─  838 /bin/bash /usr/local/libexec/decoy-loop task-janitor batch-old job-stale
+admin@i-0ff283ce8b68bc7a3:~$ systemctl cat oom-proxy.service
+# /etc/systemd/system/oom-proxy.service
+[Unit]
+Description=OOM proxy notifier (preemptive process reclaim)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/decoy-loop oom-proxy memhog balloon
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+admin@i-0ff283ce8b68bc7a3:~$ file /usr/local/libexec/decoy-loop
+/usr/local/libexec/decoy-loop: Bourne-Again shell script, Unicode text, UTF-8 text executable
+admin@i-0ff283ce8b68bc7a3:~$ cat /usr/local/libexec/decoy-loop
+#!/bin/bash
+# Looks hostile in ps/systemd; only kills decoy names, never run-pipeline.
+set -eu
+me="${1:-decoy}"
+shift || true
+targets=("$@")
+if [ "{% raw %}${#targets[@]}{% endraw %}" -eq 0 ]; then
+  targets=(stale-build orphan-job)
+fi
+
+# Rename process for a scarier ps listing
+echo -n "$me" >/proc/self/comm 2>/dev/null || true
+
+while true; do
+  for t in "${targets[@]}"; do
+    pkill -KILL -x "$t" 2>/dev/null || true
+  done
+  # Ephemeral child with a shared decoy name — adds BPF noise.
+  (
+    echo -n "sweep" >/proc/self/comm 2>/dev/null || true
+    pkill -USR1 -x worker-00 2>/dev/null || true
+    exit 0
+  ) &
+  sleep 0.4
+done
+```
+
+Oh yes, the do seem to kill the processes running in the system. Worth exploring further!
+
+```bash
+admin@i-0ff283ce8b68bc7a3:~$ cd /etc/systemd//system/
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ grep -rl decoy-loop
+oom-proxy.service
+reaperd.service
+task-janitor.service
+pipeline-guard.service
+sig-broker.service
+cache-sync.service
+build-watchdog.service
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ for i in $(grep -rl decoy-loop); do sudo systemctl stop $i && sudo systemctl disable $i && ~/pipeline/run-pipeline && echo "$i did it"; sudo systemctl enable $i && sudo systemctl start $i; done
+Removed '/etc/systemd/system/multi-user.target.wants/oom-proxy.service'.
+Killed
+Created symlink '/etc/systemd/system/multi-user.target.wants/oom-proxy.service' → '/etc/systemd/system/oom-proxy.service'.
+Removed '/etc/systemd/system/multi-user.target.wants/reaperd.service'.
+Killed
+Created symlink '/etc/systemd/system/multi-user.target.wants/reaperd.service' → '/etc/systemd/system/reaperd.service'.
+Removed '/etc/systemd/system/multi-user.target.wants/task-janitor.service'.
+Killed
+Created symlink '/etc/systemd/system/multi-user.target.wants/task-janitor.service' → '/etc/systemd/system/task-janitor.service'.
+Removed '/etc/systemd/system/multi-user.target.wants/pipeline-guard.service'.
+Killed
+Created symlink '/etc/systemd/system/multi-user.target.wants/pipeline-guard.service' → '/etc/systemd/system/pipeline-guard.service'.
+Removed '/etc/systemd/system/multi-user.target.wants/sig-broker.service'.
+Killed
+Created symlink '/etc/systemd/system/multi-user.target.wants/sig-broker.service' → '/etc/systemd/system/sig-broker.service'.
+Removed '/etc/systemd/system/multi-user.target.wants/cache-sync.service'.
+Killed
+Created symlink '/etc/systemd/system/multi-user.target.wants/cache-sync.service' → '/etc/systemd/system/cache-sync.service'.
+Removed '/etc/systemd/system/multi-user.target.wants/build-watchdog.service'.
+Killed
+Created symlink '/etc/systemd/system/multi-user.target.wants/build-watchdog.service' → '/etc/systemd/system/build-watchdog.service'.
+```
+
+Well, as I expected, these all turned out to be harmless units: I tried to disable each of them one-by-one and execute the pipeline, which didn't succeed in the end.
+
+Let's dig further: explore the system's processes.
+
+```bash
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ ps auxf
+USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+root           2  0.0  0.0      0     0 ?        S    10:56   0:00 [kthreadd]
+...
+root           1  0.7  3.2  24376 14908 ?        Ss   10:56   0:05 /sbin/init
+root         267  0.0  3.6  51968 16500 ?        Ss   10:56   0:00 /usr/lib/systemd/systemd-journald
+systemd+     314  0.0  3.2  23508 14824 ?        Ss   10:56   0:00 /usr/lib/systemd/systemd-resolved
+systemd+     315  0.0  1.7 165600  8100 ?        Ssl  10:56   0:00 /usr/lib/systemd/systemd-timesyncd
+root         325  0.0  2.1  32652  9572 ?        Ss   10:56   0:00 /usr/lib/systemd/systemd-udevd
+systemd+     700  0.0  2.3  20992 10724 ?        Ss   10:56   0:00 /usr/lib/systemd/systemd-networkd
+admin        749  0.1  2.5 1378508 11412 ?       S<sl 10:56   0:00 /usr/local/gotty --permit-write --reconnect --max-connection 5 bash -l
+admin       3424  0.0  1.3   6704  5932 pts/0    S<s  10:57   0:00  \_ bash -l
+admin      85649  0.0  0.9   6840  4100 pts/0    R<+  11:09   0:00      \_ ps auxf
+admin        750  0.0  2.3 1080740 10424 ?       S<sl 10:56   0:00 /home/admin/agent/sadagent
+message+     754  0.0  0.9   8064  4152 ?        Ss   10:56   0:00 /usr/bin/dbus-daemon --system --address=systemd: --nofork --nopidfile --systemd-activation --syslog-only
+root         782  0.0  1.1 219852  5004 ?        Ssl  10:56   0:00 /usr/sbin/rsyslogd -n -iNONE
+root         819  0.0  1.7  18376  8152 ?        Ss   10:56   0:00 /usr/lib/systemd/systemd-logind
+root         839  0.1  0.3   2420  1484 ?        SNs  10:56   0:00 /usr/local/libexec/pklogd
+root         887  0.0  1.6  11764  7604 ?        Ss   10:56   0:00 sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups
+root         893  0.0  0.6   5164  2720 tty1     Ss+  10:56   0:00 /sbin/agetty -o -- \u --noreset --noclear - linux
+root         895  0.0  0.5   5208  2536 ttyS0    Ss+  10:56   0:00 /sbin/agetty -o -- \u --noreset --noclear --keep-baud 115200,57600,38400,9600 - vt220
+root         902  0.0  9.0 1793140 41056 ?       Ssl  10:56   0:00 /usr/bin/containerd
+polkitd      974  0.0  1.8 380424  8284 ?        Ssl  10:56   0:00 /usr/lib/polkit-1/polkitd --no-debug --log-level=notice
+...
+```
+
+Hmm.
+
+```bash
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ ps auxf | grep libexec
+admin      89155  0.0  0.4   4064  2100 pts/0    S<+  11:09   0:00      \_ grep libexec
+root         839  0.1  0.3   2420  1484 ?        SNs  10:56   0:00 /usr/local/libexec/pklogd
+root       82423  0.2  0.7   4620  3488 ?        Ss   11:08   0:00 /bin/bash /usr/local/libexec/decoy-loop oom-proxy memhog balloon
+root       82590  0.2  0.7   4620  3432 ?        Ss   11:08   0:00 /bin/bash /usr/local/libexec/decoy-loop reaperd zombie-shim defunct-helper
+root       82765  0.2  0.7   4620  3484 ?        Ss   11:08   0:00 /bin/bash /usr/local/libexec/decoy-loop task-janitor batch-old job-stale
+root       82930  0.2  0.7   4620  3552 ?        Ss   11:08   0:00 /bin/bash /usr/local/libexec/decoy-loop pipeline-guard pipeline-helper run-pipeline.bak
+root       83093  0.2  0.7   4620  3576 ?        Ss   11:08   0:00 /bin/bash /usr/local/libexec/decoy-loop sig-broker maint-agent fleet-ctl
+root       83258  0.2  0.7   4620  3476 ?        Ss   11:08   0:00 /bin/bash /usr/local/libexec/decoy-loop cache-sync builder-tmp ccache-agent
+root       83422  0.2  0.7   4620  3612 ?        Ss   11:08   0:00 /bin/bash /usr/local/libexec/decoy-loop build-watchdog stale-build orphan-job
+```
+Among other units that were utilizing `/usr/local/libexec` path for executables there's also one process we didn't touch -- something called `pklogd`. The name doesn't ring a bell, let's take a closer look.
+
+```bash
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ systemctl status pklogd
+● pklogd.service - Process accounting helper
+     Loaded: loaded (/etc/systemd/system/pklogd.service; enabled; preset: enabled)
+     Active: active (running) since Sat 2026-12-05 10:56:49 UTC; 13min ago
+...
+     CGroup: /system.slice/pklogd.service
+             └─839 /usr/local/libexec/pklogd
+
+Dec 05 10:56:49 i-0ff283ce8b68bc7a3 systemd[1]: Started pklogd.service - Process accounting helper.
+```
+
+Oh yeah, why would you need to do accounting for your processes? Let's nuke it.
+
+```bash
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ systemctl stop pklogd
+Failed to stop pklogd.service: Interactive authentication required.
+See system logs and 'systemctl status pklogd.service' for details.
+# ah ffs
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ sudo !!
+sudo systemctl stop pklogd
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ ~/pipeline/run-pipeline 
+pipeline completed
+admin@i-0ff283ce8b68bc7a3:/etc/systemd/system$ ~/agent/check.sh 
+OK
+```
+
+Yay! The culprit has been found and the pipeline works! The task is successfully solved!
+
+After completing the task on the first try (in 18 minutes out of allocated 20) I ran through clues to see what was the intended path to solve the issue. The developers, turns out, not for nothing mentioned the possibility to open several terminal shells simultaneously in the adjacent browser windows. The user was to utilize `bpftrace` utility to trace specific syscalls during the pipeline binary execution and by pids that executed those calls find the malicious actor. Well, I've never used `bpftrace` in my life (which I should, I suppose), so I went the old-fashioned way -- just check every process in the system for possible suspicions. I'm not happy with the outcome my path produced, but hey, the task is solved, I had some fun, and that's the most important thing.
+
+## Helsinki: Fix the AWS VPC public subnet internet path
+
+::: note Description
+
+    The AWS VPC `helsinki-app` has a public subnet and an internet gateway, but instances in that subnet still have no path to the Internet. The IGW was never **attached**, and the public route table has no `0.0.0.0/0` route.
+    
+    Attach the existing internet gateway to the VPC and add a default route on route table `helsinki-public-rt` that targets that IGW. Do not recreate the VPC or subnet.
+    
+    The AWS CLI is already configured against the local endpoint. Start with:
+    `aws ec2 describe-internet-gateways`
+    
+    NOTE: this scenario uses Floci, a local AWS emulator; there are no real AWS resources.
+
+:::
+
+Ah, good old-fashioned dicking around with `awscli`. Does anybody still do this manually, without Terraform? Weird.
+
+The task is quite simple and straightforward:
+
+1. Create a route for `0.0.0.0/0` in the target route table and point it to the internet gateway
+2. Associate the route table with the public subnet
+3. Attach the IGW to the VPC
+
+The most complex part would be to find all the necessary flags in `awscli` commands.
+
+```bash
+admin@ip-10-1-13-223:~$ aws ec2 describe-internet-gateways 
+{
+    "InternetGateways": [
+        {...},
+        {
+            "Attachments": [],
+            "InternetGatewayId": "igw-8587ae75",
+            "OwnerId": "000000000000",
+            "Tags": [
+                {
+                    "Key": "Name",
+                    "Value": "helsinki-igw"
+                },
+                {
+                    "Key": "Scenario",
+                    "Value": "helsinki"
+                }
+            ]
+        }
+    ]
+}
+admin@ip-10-1-13-223:~$ aws ec2 describe-route-tables
+{
+    "RouteTables": [
+        {...},
+        {...},
+        {
+            "Associations": [...],
+            "RouteTableId": "rtb-85ff6b1e",
+            "Routes": [
+                {
+                    "DestinationCidrBlock": "10.57.0.0/16",
+                    "GatewayId": "local",
+                    "Origin": "CreateRouteTable",
+                    "State": "active"
+                }
+            ],
+            "Tags": [
+                {
+                    "Key": "Name",
+                    "Value": "helsinki-public-rt"
+                },
+                {...}
+            ],
+...
+```
+
+Okay, good. We have our route table ID and internet gateway ID. Let's proceed with the creation.
+
+```bash
+admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/0" --gateway-id igw-8587ae75
+{
+    "Return": true
+}
+admin@ip-10-1-13-223:~$ aws ec2 describe-subnets
+{
+    "Subnets": [
+        {
+            ...
+            "Tags": [
+                {
+                    "Key": "Name",
+                    "Value": "helsinki-public"
+                },
+                {...}
+            ],
+            ...
+            "SubnetId": "subnet-52766ae7",
+...
+admin@ip-10-1-13-223:~$ aws ec2 associate-route-table --subnet-id subnet-52766ae7 --route-table-id rtb-85ff6b1e
+{
+    "AssociationId": "rtbassoc-9b12837c",
+    "AssociationState": {
+        "State": "associated"
+    }
+}
+admin@ip-10-1-13-223:~$ ./agent/check.sh 
+NO
+```
+
+Hmm, I wonder why that is. Let's see what's expected of us.
+
+```bash
+admin@ip-10-1-13-223:~$ bash -x ./agent/check.sh 
++ export AWS_ACCESS_KEY_ID=test
++ AWS_ACCESS_KEY_ID=test
++ export AWS_SECRET_ACCESS_KEY=test
++ AWS_SECRET_ACCESS_KEY=test
++ export AWS_DEFAULT_REGION=us-east-1
++ AWS_DEFAULT_REGION=us-east-1
++ export AWS_EC2_METADATA_DISABLED=true
++ AWS_EC2_METADATA_DISABLED=true
++ ENDPOINT=http://127.0.0.1:4566
++ IDS=/home/admin/agent/helsinki.ids
++ [[ ! -r /home/admin/agent/helsinki.ids ]]
++ . /home/admin/agent/helsinki.ids
+++ VPC=vpc-65b9487e
+++ IGW=igw-8587ae75
+++ RTB=rtb-85ff6b1e
++ [[ -z vpc-65b9487e ]]
++ [[ -z igw-8587ae75 ]]
++ [[ -z rtb-85ff6b1e ]]
+++ aws ec2 --endpoint-url http://127.0.0.1:4566 describe-internet-gateways --internet-gateway-ids igw-8587ae75 --query 'InternetGateways[0].Attachments[0].VpcId' --output text
++ attached=None
++ [[ None != \v\p\c\-\6\5\b\9\4\8\7\e ]]
++ echo -n NO
+NO+ exit 0
+```
+
+Oh right, I forgot to attach the IGW to the VPC. Happens to the best of us, amirite?
+
+```bash
+admin@ip-10-1-13-223:~$ aws ec2 attach-internet-gateway --internet-gateway-id igw-8587ae75 --vpc-id vpc-65b9487e
+admin@ip-10-1-13-223:~$ aws ec2 describe-internet-gateways --internet-gateway-ids igw-8587ae75
+{
+    "InternetGateways": [
+        {
+            "Attachments": [
+                {
+                    "State": "available",
+                    "VpcId": "vpc-65b9487e"
+                }
+            ],
+            ...        
+        }
+    ]
+}
+admin@ip-10-1-13-223:~$ bash ./agent/check.sh 
+OK
+```
+
+And the task is done! Very simple, very straightforward. A good stretch for brains that forgot how to do things manually.
 
 ---
 
