@@ -14,7 +14,7 @@ Welcome back to another year of Advent challenges!
 
 For some reason I thought Advent of Sysadmin this year would start 12 days before Christmas, but I was hugely mistaken. So here I am, 4 days in, only now bringing us up to speed. If you've been waiting to solve yet another set of awesome challenges this year, welcome, and let's have fun together!
 
-*Task from December 1 is now available!*
+*Task from December 3 is now available!*
 
 <!-- more -->
 
@@ -244,7 +244,7 @@ set -eu
 me="${1:-decoy}"
 shift || true
 targets=("$@")
-if [ "${#targets[@]}" -eq 0 ]; then
+if [ "{% raw %}${#targets[@]}{% endraw %}" -eq 0 ]; then
   targets=(stale-build orphan-job)
 fi
 
@@ -377,7 +377,7 @@ OK
 
 Yay! The culprit has been found and the pipeline works! The task is successfully solved!
 
-After completing the task on the first try (in 18 minutes of out allocated 20) I ran through clues to see what was the intended path to solve the issue. The developers, turns out, not for nothing mentioned the possibility to open several terminal shells simultaneously in the adjacent browser windows. The user was to utilize `bpftrace` utility to trace specific syscalls during the pipeline binary execution and by pids that executed those calls find the malicious actor. Well, I've never used `bpftrace` in my life (which I should, I suppose), so I went the old-fashioned way -- just check every process in the system for possible suspicions. I'm not happy with the outcome my path produced, but hey, the task is solved, I had some fun, and that's the most important thing.
+After completing the task on the first try (in 18 minutes out of allocated 20) I ran through clues to see what was the intended path to solve the issue. The developers, turns out, not for nothing mentioned the possibility to open several terminal shells simultaneously in the adjacent browser windows. The user was to utilize `bpftrace` utility to trace specific syscalls during the pipeline binary execution and by pids that executed those calls find the malicious actor. Well, I've never used `bpftrace` in my life (which I should, I suppose), so I went the old-fashioned way -- just check every process in the system for possible suspicions. I'm not happy with the outcome my path produced, but hey, the task is solved, I had some fun, and that's the most important thing.
 
 ## Helsinki: Fix the AWS VPC public subnet internet path
 
@@ -394,21 +394,21 @@ After completing the task on the first try (in 18 minutes of out allocated 20) I
 
 :::
 
+Ah, good old-fashioned dicking around with `awscli`. Does anybody still do this manually, without Terraform? Weird.
+
+The task is quite simple and straightforward:
+
+1. Create a route for `0.0.0.0/0` in the target route table and point it to the internet gateway
+2. Associate the route table with the public subnet
+3. Attach the IGW to the VPC
+
+The most complex part would be to find all the necessary flags in `awscli` commands.
+
 ```bash
 admin@ip-10-1-13-223:~$ aws ec2 describe-internet-gateways 
 {
     "InternetGateways": [
-        {
-            "Attachments": [
-                {
-                    "State": "available",
-                    "VpcId": "vpc-default-us-east-1"
-                }
-            ],
-            "InternetGatewayId": "igw-default",
-            "OwnerId": "000000000000",
-            "Tags": []
-        },
+        {...},
         {
             "Attachments": [],
             "InternetGatewayId": "igw-8587ae75",
@@ -426,72 +426,13 @@ admin@ip-10-1-13-223:~$ aws ec2 describe-internet-gateways
         }
     ]
 }
-admin@ip-10-1-13-223:~$ aws ec2 help
 admin@ip-10-1-13-223:~$ aws ec2 describe-route-tables
 {
     "RouteTables": [
+        {...},
+        {...},
         {
-            "Associations": [
-                {
-                    "Main": true,
-                    "RouteTableAssociationId": "rtbassoc-44d219f04b7406bbe",
-                    "RouteTableId": "rtb-b990a68fc63f1582c",
-                    "AssociationState": {
-                        "State": "associated"
-                    }
-                }
-            ],
-            "RouteTableId": "rtb-b990a68fc63f1582c",
-            "Routes": [
-                {
-                    "DestinationCidrBlock": "10.57.0.0/16",
-                    "GatewayId": "local",
-                    "Origin": "CreateRouteTable",
-                    "State": "active"
-                }
-            ],
-            "Tags": [],
-            "VpcId": "vpc-65b9487e",
-            "OwnerId": "000000000000"
-        },
-        {
-            "Associations": [
-                {
-                    "Main": false,
-                    "RouteTableAssociationId": "rtbassoc-ff181421",
-                    "RouteTableId": "rtb-85ff6b1e",
-                    "SubnetId": "subnet-52766ae7",
-                    "AssociationState": {
-                        "State": "associated"
-                    }
-                }
-            ],
-            "RouteTableId": "rtb-85ff6b1e",
-            "Routes": [
-                {
-                    "DestinationCidrBlock": "10.57.0.0/16",
-                    "GatewayId": "local",
-                    "Origin": "CreateRouteTable",
-                    "State": "active"
-                }
-            ],
-            "Tags": [
-                {
-                    "Key": "Name",
-            "OwnerId": "000000000000"
-        },
-        {
-            "Associations": [
-                {
-                    "Main": false,
-                    "RouteTableAssociationId": "rtbassoc-ff181421",
-                    "RouteTableId": "rtb-85ff6b1e",
-                    "SubnetId": "subnet-52766ae7",
-                    "AssociationState": {
-                        "State": "associated"
-                    }
-                }
-            ],
+            "Associations": [...],
             "RouteTableId": "rtb-85ff6b1e",
             "Routes": [
                 {
@@ -506,580 +447,33 @@ admin@ip-10-1-13-223:~$ aws ec2 describe-route-tables
                     "Key": "Name",
                     "Value": "helsinki-public-rt"
                 },
-                {
-                    "Key": "Scenario",
-                    "Value": "helsinki"
-                }
+                {...}
             ],
-            "VpcId": "vpc-65b9487e",
-            "OwnerId": "000000000000"
-        },
-        {
-            "Associations": [
-                {
-                    "Main": true,
-                    "RouteTableAssociationId": "rtbassoc-default",
-                    "RouteTableId": "rtb-default",
-                    "AssociationState": {
-                        "State": "associated"
-                    }
-                }
-            ],
-            "RouteTableId": "rtb-default",
-admin@ip-10-1-13-223:~$ aws ec2 help
-admin@ip-10-1-13-223:~$ aws ec2 help
-admin@ip-10-1-13-223:~$ aws ec2 create-route help
-admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e
+...
+```
 
-An error occurred (MissingParameter) when calling the CreateRoute operation: The request must include DestinationCidrBlock, DestinationIpv6CidrBlock or DestinationPrefixListId; routes are matched on their destination.
-admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e help
-admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/-"
-{
-    "Return": true
-}
-admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/0"
-{
-    "Return": true
-}
-admin@ip-10-1-13-223:~$ aws ec2 describe-route-tables --route-table-id rtb-85ff6b1e
-{
-    "RouteTables": [
-        {
-            "Associations": [
-                {
-                    "Main": false,
-                    "RouteTableAssociationId": "rtbassoc-ff181421",
-                    "RouteTableId": "rtb-85ff6b1e",
-                    "SubnetId": "subnet-52766ae7",
-                    "AssociationState": {
-                        "State": "associated"
-                    }
-                }
-            ],
-            "RouteTableId": "rtb-85ff6b1e",
-            "Routes": [
-                {
-                    "DestinationCidrBlock": "10.57.0.0/16",
-                    "GatewayId": "local",
-                    "Origin": "CreateRouteTable",
-                    "State": "active"
-                },
-                {
-                    "DestinationCidrBlock": "0.0.0.0/-",
-                    "Origin": "CreateRoute",
-                    "State": "active"
-                },
-                {
-                    "DestinationCidrBlock": "0.0.0.0/0",
-                    "Origin": "CreateRoute",
-                    "State": "active"
-                }
-            ],
-            "Tags": [
-                {
-                    "Key": "Name",
-                    "Value": "helsinki-public-rt"
-                },
-                {
-                    "Key": "Scenario",
-                    "Value": "helsinki"
-                }
-            ],
-            "VpcId": "vpc-65b9487e",
-            "OwnerId": "000000000000"
-        }
-    ]
-}
-admin@ip-10-1-13-223:~$ aws ec2 describe-internet-gateways 
-{
-    "InternetGateways": [
-        {
-            "Attachments": [
-                {
-                    "State": "available",
-                    "VpcId": "vpc-default-us-east-1"
-                }
-            ],
-            "InternetGatewayId": "igw-default",
-            "OwnerId": "000000000000",
-            "Tags": []
-        },
-        {
-            "Attachments": [],
-            "InternetGatewayId": "igw-8587ae75",
-            "OwnerId": "000000000000",
-            "Tags": [
-                {
-                    "Key": "Name",
-                    "Value": "helsinki-igw"
-                },
-                {
-                    "Key": "Scenario",
-                    "Value": "helsinki"
-                }
-            ]
-        }
-    ]
-}
-admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/0" --help
+Okay, good. We have our route table ID and internet gateway ID. Let's proceed with the creation.
 
-usage: aws [options] <command> <subcommand> [<subcommand> ...] [parameters]
-To see help text, you can run:
-
-  aws help
-  aws <command> help
-  aws <command> <subcommand> help
-
-Unknown options: --help
-
-admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/0" help
-admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/0" --gateway-id igw-8587ae75
-
-An error occurred (RouteAlreadyExists) when calling the CreateRoute operation: The route identified by 0.0.0.0/0 already exists
-admin@ip-10-1-13-223:~$ aws ec2 delete-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/0"
-admin@ip-10-1-13-223:~$ aws ec2 delete-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/-"
+```bash
 admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/0" --gateway-id igw-8587ae75
 {
     "Return": true
 }
-admin@ip-10-1-13-223:~$ aws ec2 help
-admin@ip-10-1-13-223:~$ aws ec2 associate-route-table help
-admin@ip-10-1-13-223:~$ aws ec2 list-subnets
-
-usage: aws [options] <command> <subcommand> [<subcommand> ...] [parameters]
-To see help text, you can run:
-
-  aws help
-  aws <command> help
-  aws <command> <subcommand> help
-
-aws: error: argument operation: Invalid choice, valid choices are:
-
-accept-address-transfer                  | accept-capacity-reservation-billing-ownership
-accept-reserved-instances-exchange-quote | accept-transit-gateway-multicast-domain-associations
-accept-transit-gateway-peering-attachment | accept-transit-gateway-vpc-attachment   
-accept-vpc-endpoint-connections          | accept-vpc-peering-connection           
-advertise-byoip-cidr                     | allocate-address                        
-allocate-hosts                           | allocate-ipam-pool-cidr                 
-apply-security-groups-to-client-vpn-target-network | assign-ipv6-addresses                   
-assign-private-ip-addresses              | assign-private-nat-gateway-address      
-associate-address                        | associate-capacity-reservation-billing-owner
-associate-client-vpn-target-network      | associate-dhcp-options                  
-associate-enclave-certificate-iam-role   | associate-iam-instance-profile          
-associate-instance-event-window          | associate-ipam-byoasn                   
-associate-ipam-resource-discovery        | associate-nat-gateway-address           
-associate-route-table                    | associate-security-group-vpc            
-associate-subnet-cidr-block              | associate-transit-gateway-multicast-domain
-associate-transit-gateway-policy-table   | associate-transit-gateway-route-table   
-associate-trunk-interface                | associate-vpc-cidr-block                
-attach-classic-link-vpc                  | attach-internet-gateway                 
-attach-network-interface                 | attach-verified-access-trust-provider   
-attach-volume                            | attach-vpn-gateway                      
-authorize-client-vpn-ingress             | authorize-security-group-egress         
-authorize-security-group-ingress         | bundle-instance                         
-cancel-bundle-task                       | cancel-capacity-reservation             
-cancel-capacity-reservation-fleets       | cancel-conversion-task                  
-cancel-declarative-policies-report       | cancel-export-task                      
-cancel-image-launch-permission           | cancel-import-task                      
-cancel-reserved-instances-listing        | cancel-spot-fleet-requests              
-cancel-spot-instance-requests            | confirm-product-instance                
-copy-fpga-image                          | copy-image                              
-copy-snapshot                            | create-capacity-reservation             
-create-capacity-reservation-by-splitting | create-capacity-reservation-fleet       
-create-carrier-gateway                   | create-client-vpn-endpoint              
-create-client-vpn-route                  | create-coip-cidr                        
-create-coip-pool                         | create-customer-gateway                 
-create-default-subnet                    | create-default-vpc                      
-create-dhcp-options                      | create-egress-only-internet-gateway     
-create-fleet                             | create-flow-logs                        
-create-fpga-image                        | create-image                            
-create-instance-connect-endpoint         | create-instance-event-window            
-create-instance-export-task              | create-internet-gateway                 
-create-ipam                              | create-ipam-external-resource-verification-token
-create-ipam-pool                         | create-ipam-resource-discovery          
-create-ipam-scope                        | create-key-pair                         
-create-launch-template                   | create-launch-template-version          
-create-local-gateway-route               | create-local-gateway-route-table        
-create-local-gateway-route-table-virtual-interface-group-association | create-local-gateway-route-table-vpc-association
-create-managed-prefix-list               | create-nat-gateway                      
-create-network-acl                       | create-network-acl-entry                
-create-network-insights-access-scope     | create-network-insights-path            
-create-network-interface                 | create-network-interface-permission     
-create-placement-group                   | create-public-ipv4-pool                 
-create-replace-root-volume-task          | create-reserved-instances-listing       
-create-restore-image-task                | create-route                            
-create-route-table                       | create-security-group                   
-create-snapshot                          | create-snapshots                        
-create-spot-datafeed-subscription        | create-store-image-task                 
-create-subnet                            | create-subnet-cidr-reservation          
-create-tags                              | create-traffic-mirror-filter            
-create-traffic-mirror-filter-rule        | create-traffic-mirror-session           
-create-traffic-mirror-target             | create-transit-gateway                  
-create-transit-gateway-connect           | create-transit-gateway-connect-peer     
-create-transit-gateway-multicast-domain  | create-transit-gateway-peering-attachment
-create-transit-gateway-policy-table      | create-transit-gateway-prefix-list-reference
-create-transit-gateway-route             | create-transit-gateway-route-table      
-create-transit-gateway-route-table-announcement | create-transit-gateway-vpc-attachment   
-create-verified-access-endpoint          | create-verified-access-group            
-create-verified-access-instance          | create-verified-access-trust-provider   
-create-volume                            | create-vpc                              
-create-vpc-block-public-access-exclusion | create-vpc-endpoint                     
-create-vpc-endpoint-connection-notification | create-vpc-endpoint-service-configuration
-create-vpc-peering-connection            | create-vpn-connection                   
-create-vpn-connection-route              | create-vpn-gateway                      
-delete-carrier-gateway                   | delete-client-vpn-endpoint              
-delete-client-vpn-route                  | delete-coip-cidr                        
-delete-coip-pool                         | delete-customer-gateway                 
-delete-dhcp-options                      | delete-egress-only-internet-gateway     
-delete-fleets                            | delete-flow-logs                        
-delete-fpga-image                        | delete-instance-connect-endpoint        
-delete-instance-event-window             | delete-internet-gateway                 
-delete-ipam                              | delete-ipam-external-resource-verification-token
-delete-ipam-pool                         | delete-ipam-resource-discovery          
-delete-ipam-scope                        | delete-key-pair                         
-delete-launch-template                   | delete-launch-template-versions         
-delete-local-gateway-route               | delete-local-gateway-route-table        
-delete-local-gateway-route-table-virtual-interface-group-association | delete-local-gateway-route-table-vpc-association
-delete-managed-prefix-list               | delete-nat-gateway                      
-delete-network-acl                       | delete-network-acl-entry                
-delete-network-insights-access-scope     | delete-network-insights-access-scope-analysis
-delete-network-insights-analysis         | delete-network-insights-path            
-delete-network-interface                 | delete-network-interface-permission     
-delete-placement-group                   | delete-public-ipv4-pool                 
-delete-queued-reserved-instances         | delete-route                            
-delete-route-table                       | delete-security-group                   
-delete-snapshot                          | delete-spot-datafeed-subscription       
-delete-subnet                            | delete-subnet-cidr-reservation          
-delete-tags                              | delete-traffic-mirror-filter            
-delete-traffic-mirror-filter-rule        | delete-traffic-mirror-session           
-delete-traffic-mirror-target             | delete-transit-gateway                  
-delete-transit-gateway-connect           | delete-transit-gateway-connect-peer     
-delete-transit-gateway-multicast-domain  | delete-transit-gateway-peering-attachment
-delete-transit-gateway-policy-table      | delete-transit-gateway-prefix-list-reference
-delete-transit-gateway-route             | delete-transit-gateway-route-table      
-delete-transit-gateway-route-table-announcement | delete-transit-gateway-vpc-attachment   
-delete-verified-access-endpoint          | delete-verified-access-group            
-delete-verified-access-instance          | delete-verified-access-trust-provider   
-delete-volume                            | delete-vpc                              
-delete-vpc-block-public-access-exclusion | delete-vpc-endpoint-connection-notifications
-delete-vpc-endpoint-service-configurations | delete-vpc-endpoints                    
-delete-vpc-peering-connection            | delete-vpn-connection                   
-delete-vpn-connection-route              | delete-vpn-gateway                      
-deprovision-byoip-cidr                   | deprovision-ipam-byoasn                 
-deprovision-ipam-pool-cidr               | deprovision-public-ipv4-pool-cidr       
-deregister-image                         | deregister-instance-event-notification-attributes
-deregister-transit-gateway-multicast-group-members | deregister-transit-gateway-multicast-group-sources
-describe-account-attributes              | describe-address-transfers              
-describe-addresses                       | describe-addresses-attribute            
-describe-aggregate-id-format             | describe-availability-zones             
-describe-aws-network-performance-metric-subscriptions | describe-bundle-tasks                   
-describe-byoip-cidrs                     | describe-capacity-block-extension-history
-describe-capacity-block-extension-offerings | describe-capacity-block-offerings       
-describe-capacity-reservation-billing-requests | describe-capacity-reservation-fleets    
-describe-capacity-reservations           | describe-carrier-gateways               
-describe-classic-link-instances          | describe-client-vpn-authorization-rules 
-describe-client-vpn-connections          | describe-client-vpn-endpoints           
-describe-client-vpn-routes               | describe-client-vpn-target-networks     
-describe-coip-pools                      | describe-conversion-tasks               
-describe-customer-gateways               | describe-declarative-policies-reports   
-describe-dhcp-options                    | describe-egress-only-internet-gateways  
-describe-elastic-gpus                    | describe-export-image-tasks             
-describe-export-tasks                    | describe-fast-launch-images             
-describe-fast-snapshot-restores          | describe-fleet-history                  
-describe-fleet-instances                 | describe-fleets                         
-describe-flow-logs                       | describe-fpga-image-attribute           
-describe-fpga-images                     | describe-host-reservation-offerings     
-describe-host-reservations               | describe-hosts                          
-describe-iam-instance-profile-associations | describe-id-format                      
-describe-identity-id-format              | describe-image-attribute                
-describe-images                          | describe-import-image-tasks             
-describe-import-snapshot-tasks           | describe-instance-attribute             
-describe-instance-connect-endpoints      | describe-instance-credit-specifications 
-describe-instance-event-notification-attributes | describe-instance-event-windows         
-describe-instance-image-metadata         | describe-instance-status                
-describe-instance-topology               | describe-instance-type-offerings        
-describe-instance-types                  | describe-instances                      
-describe-internet-gateways               | describe-ipam-byoasn                    
-describe-ipam-external-resource-verification-tokens | describe-ipam-pools                     
-describe-ipam-resource-discoveries       | describe-ipam-resource-discovery-associations
-describe-ipam-scopes                     | describe-ipams                          
-describe-ipv6-pools                      | describe-key-pairs                      
-describe-launch-template-versions        | describe-launch-templates               
-describe-local-gateway-route-table-virtual-interface-group-associations | describe-local-gateway-route-table-vpc-associations
-describe-local-gateway-route-tables      | describe-local-gateway-virtual-interface-groups
-describe-local-gateway-virtual-interfaces | describe-local-gateways                 
-describe-locked-snapshots                | describe-mac-hosts                      
-describe-managed-prefix-lists            | describe-moving-addresses               
-describe-nat-gateways                    | describe-network-acls                   
-describe-network-insights-access-scope-analyses | describe-network-insights-access-scopes 
-describe-network-insights-analyses       | describe-network-insights-paths         
-describe-network-interface-attribute     | describe-network-interface-permissions  
-describe-network-interfaces              | describe-placement-groups               
-describe-prefix-lists                    | describe-principal-id-format            
-describe-public-ipv4-pools               | describe-regions                        
-describe-replace-root-volume-tasks       | describe-reserved-instances             
-describe-reserved-instances-listings     | describe-reserved-instances-modifications
-describe-reserved-instances-offerings    | describe-route-tables                   
-describe-scheduled-instance-availability | describe-scheduled-instances            
-describe-security-group-references       | describe-security-group-rules           
-describe-security-group-vpc-associations | describe-security-groups                
-describe-snapshot-attribute              | describe-snapshot-tier-status           
-describe-snapshots                       | describe-spot-datafeed-subscription     
-describe-spot-fleet-instances            | describe-spot-fleet-request-history     
-describe-spot-fleet-requests             | describe-spot-instance-requests         
-describe-spot-price-history              | describe-stale-security-groups          
-describe-store-image-tasks               | describe-subnets                        
-describe-tags                            | describe-traffic-mirror-filter-rules    
-describe-traffic-mirror-filters          | describe-traffic-mirror-sessions        
-describe-traffic-mirror-targets          | describe-transit-gateway-attachments    
-describe-transit-gateway-connect-peers   | describe-transit-gateway-connects       
-describe-transit-gateway-multicast-domains | describe-transit-gateway-peering-attachments
-describe-transit-gateway-policy-tables   | describe-transit-gateway-route-table-announcements
-describe-transit-gateway-route-tables    | describe-transit-gateway-vpc-attachments
-describe-transit-gateways                | describe-trunk-interface-associations   
-describe-verified-access-endpoints       | describe-verified-access-groups         
-describe-verified-access-instance-logging-configurations | describe-verified-access-instances      
-describe-verified-access-trust-providers | describe-volume-attribute               
-describe-volume-status                   | describe-volumes                        
-describe-volumes-modifications           | describe-vpc-attribute                  
-describe-vpc-block-public-access-exclusions | describe-vpc-block-public-access-options
-describe-vpc-classic-link                | describe-vpc-classic-link-dns-support   
-describe-vpc-endpoint-associations       | describe-vpc-endpoint-connection-notifications
-describe-vpc-endpoint-connections        | describe-vpc-endpoint-service-configurations
-describe-vpc-endpoint-service-permissions | describe-vpc-endpoint-services          
-describe-vpc-endpoints                   | describe-vpc-peering-connections        
-describe-vpcs                            | describe-vpn-connections                
-describe-vpn-gateways                    | detach-classic-link-vpc                 
-detach-internet-gateway                  | detach-network-interface                
-detach-verified-access-trust-provider    | detach-volume                           
-detach-vpn-gateway                       | disable-address-transfer                
-disable-allowed-images-settings          | disable-aws-network-performance-metric-subscription
-disable-ebs-encryption-by-default        | disable-fast-launch                     
-disable-fast-snapshot-restores           | disable-image                           
-disable-image-block-public-access        | disable-image-deprecation               
-disable-image-deregistration-protection  | disable-ipam-organization-admin-account 
-disable-serial-console-access            | disable-snapshot-block-public-access    
-disable-transit-gateway-route-table-propagation | disable-vgw-route-propagation           
-disable-vpc-classic-link                 | disable-vpc-classic-link-dns-support    
-disassociate-address                     | disassociate-capacity-reservation-billing-owner
-disassociate-client-vpn-target-network   | disassociate-enclave-certificate-iam-role
-disassociate-iam-instance-profile        | disassociate-instance-event-window      
-disassociate-ipam-byoasn                 | disassociate-ipam-resource-discovery    
-disassociate-nat-gateway-address         | disassociate-route-table                
-disassociate-security-group-vpc          | disassociate-subnet-cidr-block          
-disassociate-transit-gateway-multicast-domain | disassociate-transit-gateway-policy-table
-disassociate-transit-gateway-route-table | disassociate-trunk-interface            
-disassociate-vpc-cidr-block              | enable-address-transfer                 
-enable-allowed-images-settings           | enable-aws-network-performance-metric-subscription
-enable-ebs-encryption-by-default         | enable-fast-launch                      
-enable-fast-snapshot-restores            | enable-image                            
-enable-image-block-public-access         | enable-image-deprecation                
-enable-image-deregistration-protection   | enable-ipam-organization-admin-account  
-enable-reachability-analyzer-organization-sharing | enable-serial-console-access            
-enable-snapshot-block-public-access      | enable-transit-gateway-route-table-propagation
-enable-vgw-route-propagation             | enable-volume-io                        
-enable-vpc-classic-link                  | enable-vpc-classic-link-dns-support     
-export-client-vpn-client-certificate-revocation-list | export-client-vpn-client-configuration  
-export-image                             | export-transit-gateway-routes           
-export-verified-access-instance-client-configuration | get-allowed-images-settings             
-get-associated-enclave-certificate-iam-roles | get-associated-ipv6-pool-cidrs          
-get-aws-network-performance-data         | get-capacity-reservation-usage          
-get-coip-pool-usage                      | get-console-output                      
-get-console-screenshot                   | get-declarative-policies-report-summary 
-get-default-credit-specification         | get-ebs-default-kms-key-id              
-get-ebs-encryption-by-default            | get-flow-logs-integration-template      
-get-groups-for-capacity-reservation      | get-host-reservation-purchase-preview   
-get-image-block-public-access-state      | get-instance-metadata-defaults          
-get-instance-tpm-ek-pub                  | get-instance-types-from-instance-requirements
-get-instance-uefi-data                   | get-ipam-address-history                
-get-ipam-discovered-accounts             | get-ipam-discovered-public-addresses    
-get-ipam-discovered-resource-cidrs       | get-ipam-pool-allocations               
-get-ipam-pool-cidrs                      | get-ipam-resource-cidrs                 
-get-launch-template-data                 | get-managed-prefix-list-associations    
-get-managed-prefix-list-entries          | get-network-insights-access-scope-analysis-findings
-get-network-insights-access-scope-content | get-password-data                       
-get-reserved-instances-exchange-quote    | get-security-groups-for-vpc             
-get-serial-console-access-status         | get-snapshot-block-public-access-state  
-get-spot-placement-scores                | get-subnet-cidr-reservations            
-get-transit-gateway-attachment-propagations | get-transit-gateway-multicast-domain-associations
-get-transit-gateway-policy-table-associations | get-transit-gateway-policy-table-entries
-get-transit-gateway-prefix-list-references | get-transit-gateway-route-table-associations
-get-transit-gateway-route-table-propagations | get-verified-access-endpoint-policy     
-get-verified-access-endpoint-targets     | get-verified-access-group-policy        
-get-vpn-connection-device-sample-configuration | get-vpn-connection-device-types         
-get-vpn-tunnel-replacement-status        | import-client-vpn-client-certificate-revocation-list
-import-image                             | import-key-pair                         
-import-snapshot                          | list-images-in-recycle-bin              
-list-snapshots-in-recycle-bin            | lock-snapshot                           
-modify-address-attribute                 | modify-availability-zone-group          
-modify-capacity-reservation              | modify-capacity-reservation-fleet       
-modify-client-vpn-endpoint               | modify-default-credit-specification     
-modify-ebs-default-kms-key-id            | modify-fleet                            
-modify-fpga-image-attribute              | modify-hosts                            
-modify-id-format                         | modify-identity-id-format               
-modify-image-attribute                   | modify-instance-attribute               
-modify-instance-capacity-reservation-attributes | modify-instance-cpu-options             
-modify-instance-credit-specification     | modify-instance-event-start-time        
-modify-instance-event-window             | modify-instance-maintenance-options     
-modify-instance-metadata-defaults        | modify-instance-metadata-options        
-modify-instance-network-performance-options | modify-instance-placement               
-modify-ipam                              | modify-ipam-pool                        
-modify-ipam-resource-cidr                | modify-ipam-resource-discovery          
-modify-ipam-scope                        | modify-launch-template                  
-modify-local-gateway-route               | modify-managed-prefix-list              
-modify-network-interface-attribute       | modify-private-dns-name-options         
-modify-reserved-instances                | modify-security-group-rules             
-modify-snapshot-attribute                | modify-snapshot-tier                    
-modify-spot-fleet-request                | modify-subnet-attribute                 
-modify-traffic-mirror-filter-network-services | modify-traffic-mirror-filter-rule       
-modify-traffic-mirror-session            | modify-transit-gateway                  
-modify-transit-gateway-prefix-list-reference | modify-transit-gateway-vpc-attachment   
-modify-verified-access-endpoint          | modify-verified-access-endpoint-policy  
-modify-verified-access-group             | modify-verified-access-group-policy     
-modify-verified-access-instance          | modify-verified-access-instance-logging-configuration
-modify-verified-access-trust-provider    | modify-volume                           
-modify-volume-attribute                  | modify-vpc-attribute                    
-modify-vpc-block-public-access-exclusion | modify-vpc-block-public-access-options  
-modify-vpc-endpoint                      | modify-vpc-endpoint-connection-notification
-modify-vpc-endpoint-service-configuration | modify-vpc-endpoint-service-payer-responsibility
-modify-vpc-endpoint-service-permissions  | modify-vpc-peering-connection-options   
-modify-vpc-tenancy                       | modify-vpn-connection                   
-modify-vpn-connection-options            | modify-vpn-tunnel-certificate           
-modify-vpn-tunnel-options                | monitor-instances                       
-move-address-to-vpc                      | move-byoip-cidr-to-ipam                 
-move-capacity-reservation-instances      | provision-byoip-cidr                    
-provision-ipam-byoasn                    | provision-ipam-pool-cidr                
-provision-public-ipv4-pool-cidr          | purchase-capacity-block                 
-purchase-capacity-block-extension        | purchase-host-reservation               
-purchase-reserved-instances-offering     | purchase-scheduled-instances            
-reboot-instances                         | register-image                          
-register-instance-event-notification-attributes | register-transit-gateway-multicast-group-members
-register-transit-gateway-multicast-group-sources | reject-capacity-reservation-billing-ownership
-reject-transit-gateway-multicast-domain-associations | reject-transit-gateway-peering-attachment
-reject-transit-gateway-vpc-attachment    | reject-vpc-endpoint-connections         
-reject-vpc-peering-connection            | release-address                         
-release-hosts                            | release-ipam-pool-allocation            
-replace-iam-instance-profile-association | replace-image-criteria-in-allowed-images-settings
-replace-network-acl-association          | replace-network-acl-entry               
-replace-route                            | replace-route-table-association         
-replace-transit-gateway-route            | replace-vpn-tunnel                      
-report-instance-status                   | request-spot-fleet                      
-request-spot-instances                   | reset-address-attribute                 
-reset-ebs-default-kms-key-id             | reset-fpga-image-attribute              
-reset-image-attribute                    | reset-instance-attribute                
-reset-network-interface-attribute        | reset-snapshot-attribute                
-restore-address-to-classic               | restore-image-from-recycle-bin          
-restore-managed-prefix-list-version      | restore-snapshot-from-recycle-bin       
-restore-snapshot-tier                    | revoke-client-vpn-ingress               
-revoke-security-group-egress             | revoke-security-group-ingress           
-run-instances                            | run-scheduled-instances                 
-search-local-gateway-routes              | search-transit-gateway-multicast-groups 
-search-transit-gateway-routes            | send-diagnostic-interrupt               
-start-declarative-policies-report        | start-instances                         
-start-network-insights-access-scope-analysis | start-network-insights-analysis         
-start-vpc-endpoint-service-private-dns-verification | stop-instances                          
-terminate-client-vpn-connections         | terminate-instances                     
-unassign-ipv6-addresses                  | unassign-private-ip-addresses           
-unassign-private-nat-gateway-address     | unlock-snapshot                         
-unmonitor-instances                      | update-security-group-rule-descriptions-egress
-update-security-group-rule-descriptions-ingress | withdraw-byoip-cidr                     
-wait                                     | help                                    
-
-admin@ip-10-1-13-223:~$ aws ec2 help
 admin@ip-10-1-13-223:~$ aws ec2 describe-subnets
 {
     "Subnets": [
         {
-            "AvailabilityZoneId": "us-east-1-az1",
-            "MapCustomerOwnedIpOnLaunch": false,
-            "OwnerId": "000000000000",
-            "AssignIpv6AddressOnCreation": false,
-            "Ipv6CidrBlockAssociationSet": [],
+            ...
             "Tags": [
                 {
                     "Key": "Name",
                     "Value": "helsinki-public"
                 },
-                {
-                    "Key": "Tier",
-                    "Value": "public"
-                },
-                {
-                    "Key": "Scenario",
-                    "Value": "helsinki"
-                }
+                {...}
             ],
-            "SubnetArn": "arn:aws:ec2:us-east-1:000000000000:subnet/subnet-52766ae7",
-            "EnableDns64": false,
+            ...
             "SubnetId": "subnet-52766ae7",
-            "State": "available",
-            "VpcId": "vpc-65b9487e",
-            "CidrBlock": "10.57.1.0/24",
-            "AvailableIpAddressCount": 251,
-            "AvailabilityZone": "us-east-1a",
-            "DefaultForAz": false,
-            "MapPublicIpOnLaunch": false
-        },
-        {
-            "AvailabilityZoneId": "us-east-1-az3",
-            "MapCustomerOwnedIpOnLaunch": false,
-            "OwnerId": "000000000000",
-            "AssignIpv6AddressOnCreation": false,
-            "Ipv6CidrBlockAssociationSet": [],
-            "Tags": [],
-            "SubnetArn": "arn:aws:ec2:us-east-1:000000000000:subnet/subnet-default-us-east-1-c",
-{
-    "Subnets": [
-        {
-            "AvailabilityZoneId": "us-east-1-az1",
-            "MapCustomerOwnedIpOnLaunch": false,
-            "OwnerId": "000000000000",
-            "AssignIpv6AddressOnCreation": false,
-            "Ipv6CidrBlockAssociationSet": [],
-            "Tags": [
-                {
-                    "Key": "Name",
-                    "Value": "helsinki-public"
-                },
-                {
-                    "Key": "Tier",
-                    "Value": "public"
-                },
-                {
-                    "Key": "Scenario",
-                    "Value": "helsinki"
-                }
-            ],
-            "SubnetArn": "arn:aws:ec2:us-east-1:000000000000:subnet/subnet-52766ae7",
-            "EnableDns64": false,
-            "SubnetId": "subnet-52766ae7",
-            "State": "available",
-            "VpcId": "vpc-65b9487e",
-            "CidrBlock": "10.57.1.0/24",
-            "AvailableIpAddressCount": 251,
-            "AvailabilityZone": "us-east-1a",
-            "DefaultForAz": false,
-            "MapPublicIpOnLaunch": false
-        },
-        {
-            "AvailabilityZoneId": "us-east-1-az3",
-            "MapCustomerOwnedIpOnLaunch": false,
-            "OwnerId": "000000000000",
-            "AssignIpv6AddressOnCreation": false,
-            "Ipv6CidrBlockAssociationSet": [],
-            "Tags": [],
-            "SubnetArn": "arn:aws:ec2:us-east-1:000000000000:subnet/subnet-default-us-east-1-c",
-            "EnableDns64": false,
-            "SubnetId": "subnet-default-us-east-1-c",
-            "State": "available",
-            "VpcId": "vpc-default-us-east-1",
-            "CidrBlock": "172.31.32.0/20",
-            "AvailableIpAddressCount": 4091,
-            "AvailabilityZone": "us-east-1c",
-admin@ip-10-1-13-223:~$ # subnet-52766ae7
-admin@ip-10-1-13-223:~$ aws ec2 associate-route-table help
-admin@ip-10-1-13-223:~$ # aws ec2 associate-route-table --subnet-id subnet-52766ae7 --route-table-id 
-admin@ip-10-1-13-223:~$ aws ec2 create-route --route-table-id rtb-85ff6b1e --destination-cidr-block "0.0.0.0/0" --gateway-id igw-8587ae75^C
+...
 admin@ip-10-1-13-223:~$ aws ec2 associate-route-table --subnet-id subnet-52766ae7 --route-table-id rtb-85ff6b1e
 {
     "AssociationId": "rtbassoc-9b12837c",
@@ -1088,7 +482,13 @@ admin@ip-10-1-13-223:~$ aws ec2 associate-route-table --subnet-id subnet-52766ae
     }
 }
 admin@ip-10-1-13-223:~$ ./agent/check.sh 
-NOadmin@ip-10-1-13-223:~$ bash -x ./agent/check.sh 
+NO
+```
+
+Hmm, I wonder why that is. Let's see what's expected of us.
+
+```bash
+admin@ip-10-1-13-223:~$ bash -x ./agent/check.sh 
 + export AWS_ACCESS_KEY_ID=test
 + AWS_ACCESS_KEY_ID=test
 + export AWS_SECRET_ACCESS_KEY=test
@@ -1112,39 +512,11 @@ NOadmin@ip-10-1-13-223:~$ bash -x ./agent/check.sh
 + [[ None != \v\p\c\-\6\5\b\9\4\8\7\e ]]
 + echo -n NO
 NO+ exit 0
-admin@ip-10-1-13-223:~$ aws ec2 associate-route-table help
-admin@ip-10-1-13-223:~$ aws ec2 describe-internet-gateways --internet-gateway-ids igw-8587ae75
-{
-    "InternetGateways": [
-        {
-            "Attachments": [],
-            "InternetGatewayId": "igw-8587ae75",
-            "OwnerId": "000000000000",
-            "Tags": [
-                {
-                    "Key": "Name",
-                    "Value": "helsinki-igw"
-                },
-                {
-                    "Key": "Scenario",
-                    "Value": "helsinki"
-                }
-            ]
-        }
-    ]
-}
-admin@ip-10-1-13-223:~$ aws ec2 help
-admin@ip-10-1-13-223:~$ aws ec2 attach-internet-gateway --internet-gateway-ids igw-8587ae75 --vpc-id vpc-65b9487e
+```
 
-usage: aws [options] <command> <subcommand> [<subcommand> ...] [parameters]
-To see help text, you can run:
+Oh right, I forgot to attach the IGW to the VPC. Happens to the best of us, amirite?
 
-  aws help
-  aws <command> help
-  aws <command> <subcommand> help
-
-aws: error: the following arguments are required: --internet-gateway-id
-
+```bash
 admin@ip-10-1-13-223:~$ aws ec2 attach-internet-gateway --internet-gateway-id igw-8587ae75 --vpc-id vpc-65b9487e
 admin@ip-10-1-13-223:~$ aws ec2 describe-internet-gateways --internet-gateway-ids igw-8587ae75
 {
@@ -1156,51 +528,15 @@ admin@ip-10-1-13-223:~$ aws ec2 describe-internet-gateways --internet-gateway-id
                     "VpcId": "vpc-65b9487e"
                 }
             ],
-            "InternetGatewayId": "igw-8587ae75",
-            "OwnerId": "000000000000",
-            "Tags": [
-                {
-                    "Key": "Name",
-                    "Value": "helsinki-igw"
-                },
-                {
-                    "Key": "Scenario",
-                    "Value": "helsinki"
-                }
-            ]
+            ...        
         }
     ]
 }
-admin@ip-10-1-13-223:~$ bash -x ./agent/check.sh 
-+ export AWS_ACCESS_KEY_ID=test
-+ AWS_ACCESS_KEY_ID=test
-+ export AWS_SECRET_ACCESS_KEY=test
-+ AWS_SECRET_ACCESS_KEY=test
-+ export AWS_DEFAULT_REGION=us-east-1
-+ AWS_DEFAULT_REGION=us-east-1
-+ export AWS_EC2_METADATA_DISABLED=true
-+ AWS_EC2_METADATA_DISABLED=true
-+ ENDPOINT=http://127.0.0.1:4566
-+ IDS=/home/admin/agent/helsinki.ids
-+ [[ ! -r /home/admin/agent/helsinki.ids ]]
-+ . /home/admin/agent/helsinki.ids
-++ VPC=vpc-65b9487e
-++ IGW=igw-8587ae75
-++ RTB=rtb-85ff6b1e
-+ [[ -z vpc-65b9487e ]]
-+ [[ -z igw-8587ae75 ]]
-+ [[ -z rtb-85ff6b1e ]]
-++ aws ec2 --endpoint-url http://127.0.0.1:4566 describe-internet-gateways --internet-gateway-ids igw-8587ae75 --query 'InternetGateways[0].Attachments[0].VpcId' --output text
-+ attached=vpc-65b9487e
-+ [[ vpc-65b9487e != \v\p\c\-\6\5\b\9\4\8\7\e ]]
-++ aws ec2 --endpoint-url http://127.0.0.1:4566 describe-route-tables --route-table-ids rtb-85ff6b1e --query 'RouteTables[0].Routes[?DestinationCidrBlock=='\''0.0.0.0/0'\''].GatewayId | [0]' --output text
-+ gw=igw-8587ae75
-+ [[ igw-8587ae75 == \i\g\w\-\8\5\8\7\a\e\7\5 ]]
-+ echo -n OK
-OK+ exit 0
 admin@ip-10-1-13-223:~$ bash ./agent/check.sh 
-OKadmin@ip-10-1-13-223:~$ 
+OK
 ```
+
+And the task is done! Very simple, very straightforward. A good stretch for brains that forgot how to do things manually.
 
 ---
 
