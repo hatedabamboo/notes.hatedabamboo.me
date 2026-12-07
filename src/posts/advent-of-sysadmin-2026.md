@@ -15,7 +15,7 @@ Welcome back to another year of Advent challenges!
 
 For some reason I thought Advent of Sysadmin this year would start 12 days before Christmas, but I was hugely mistaken. So here I am, 4 days in, only now bringing us up to speed. If you've been waiting to solve yet another set of awesome challenges this year, welcome, and let's have fun together!
 
-*Task from December 5 is now available!*
+*Task from December 6 is now available!*
 
 <!-- more -->
 
@@ -925,6 +925,127 @@ admin@i-0acb0e988c9c10e5f:~$ MONTH="$(date -d 'now + 30 days' +%s)"; for cert in
 It solves the task in ~1-2 seconds. That is much, much faster than the time I spent writing this section of the article while trying to automate the solution as much as possible.
 
 Yeah, so after I finished writing the task solution, I found out that `openssl` has a parameter called `-checkend X`, which tells you whether the certificate will expire within X seconds. Yeah, who needs documentation anyway when you can brute force your way in with a 300+ character bash script.
+
+## Ljubljana: Broken Bash join
+
+::: note Description
+
+    The nightly customer merge is wrong. */home/admin/bin/merge-report.sh* joins CRM keys in */home/admin/data/keys.txt* with warehouse rows in */home/admin/data/details.txt* into */home/admin/report.txt*.
+    
+    After a run, **many keys are missing** from the report even though they exist in both inputs. Fix the merge so every key from *keys.txt* appears in *report.txt* with its matching detail fields from *details.txt*.
+    
+    You can edit the script and re-run it, or produce a correct *report.txt* another way.
+
+:::
+
+Oh yes, baby, give me more bash! I miss this stuff so much. As always, we start with the situation at hand: a script that merges the data, and the input data itself.
+
+```bash
+admin@i-064072bfd509885ad:~$ cat bin/merge-report.sh 
+#!/bin/bash
+# Customer key merge: CRM keys x warehouse details -> report
+# details.txt is maintained in sorted order by the warehouse export job.
+
+set -euo pipefail
+DATA=/home/admin/data
+OUT=/home/admin/report.txt
+
+sort "$DATA/keys.txt" | join - "$DATA/details.txt" > "$OUT"
+admin@i-064072bfd509885ad:~$ diff -y <(sort data/keys.txt) <(sort data/details.txt)
+10-alpha                                                      | 10-alpha SKU1012 Koper
+11-delta                                                      | 11-delta SKU1015 Ljubljana
+1-gamma                                                       | 1-gamma SKU1014 Bled
+20-epsilon                                                    | 20-epsilon SKU1016 Maribor
+2-beta                                                        | 2-beta SKU1013 Celje
+Ångström                                                      | Ångström SKU1032 Koper
+apple                                                         | Apple SKU1001 Maribor
+Apple                                                         | apple SKU1003 Celje
+APPLE                                                         | APPLE SKU1005 Ljubljana
+banana                                                        | banana SKU1002 Koper
+Banana                                                        | Banana SKU1004 Bled
+cafe                                                          | café SKU1006 Maribor
+Cafe                                                          | Cafe SKU1007 Koper
+café                                                          | CAFÉ SKU1008 Celje
+CAFÉ                                                          | cafe SKU1009 Bled
+.hidden                                                       | .hidden SKU1030 Ljubljana
+id_100                                                        | ID_100 SKU1021 Maribor
+ID_100                                                        | id_100 SKU1022 Koper
+id_20                                                         | ID_20 SKU1023 Celje
+ID_20                                                         | id_20 SKU1024 Bled
+Naive                                                         | naïve SKU1010 Ljubljana
+naïve                                                         | Naive SKU1011 Maribor
+_private                                                      | _private SKU1031 Maribor
+prod-api                                                      | Prod-API SKU1025 Ljubljana
+Prod-API                                                      | prod-api SKU1026 Maribor
+uber                                                          | uber SKU1033 Celje
+über                                                          | über SKU1034 Bled
+user-a                                                        | user-A SKU1017 Koper
+user-A                                                        | user-a SKU1018 Celje
+user-b                                                        | user-B SKU1019 Bled
+user-B                                                        | user-b SKU1020 Ljubljana
+web01                                                         | WEB01 SKU1027 Koper
+Web01                                                         | web01 SKU1028 Celje
+WEB01                                                         | Web01 SKU1029 Bled
+zebra                                                         | zebra SKU1000 Ljubljana
+```
+
+Ok, from this output, a sharp eye may notice that the lists are indeed sorted, but within one letter, for example `A`, the sorting varies -- `Aa` or `aA`. So all we have to do is find the proper sorting mechanism!
+
+Below you can see all the experiments with different flags that I ran to find the correct one (excerpt from `history`):
+
+```bash
+   41  sort -nk1 details.txt 
+   42  man sort
+   43  sort -nk1 keys.
+   44  sort -nk1 keys.txt 
+   45  man sort
+   46  sort -d keys.txt 
+   47  sort -d details.txt 
+   48  man sort
+   49  sort -df details.txt 
+   50  sort -df keys.txt 
+   51  sort -dfk 1 keys.txt 
+   52  man sort
+   53  sort -dfk 1 --debug keys.txt 
+   54  sort -dfk 1 --debug details.txt 
+   55  sort -dfkb 1 details.txt 
+   56  sort -dfbk 1 details.txt 
+   57  sort -dfbk 1 keys.txt 
+   58  sort -dfbik 1 keys.txt 
+   59  sort -dfbik 1 details.txt 
+   60  sort -dfbik 1 keys.txt 
+   61  sort -dfbik 1 details.txt 
+   62  man sort
+   63  sort --files0-from=keys.txt details.txt 
+   64  sort --files0-from=keys.txt 
+```
+
+As you can see, I even read `man sort` a few times, until I finally read through it all and found the clue.
+
+```bash
+admin@i-064072bfd509885ad:~$ PAGER= man sort | grep -i locale
+       *** WARNING *** The locale specified by the environment affects sort order.  Set LC_ALL=C to get the traditional sort order that uses native byte values.
+```
+
+Once again, the documentation is written for dummies like me, but we're just too lazy and too hasty to read through it all. Now a one-line fix to the original script and...
+
+```bash
+admin@i-064072bfd509885ad:~$ vim bin/merge-report.sh && cat bin/merge-report.sh 
+#!/bin/bash
+# Customer key merge: CRM keys x warehouse details -> report
+# details.txt is maintained in sorted order by the warehouse export job.
+
+set -euo pipefail
+DATA=/home/admin/data
+OUT=/home/admin/report.txt
+export LC_ALL=C # set the locale for sorting to be correct
+sort "$DATA/keys.txt" | join - "$DATA/details.txt" > "$OUT"
+admin@i-064072bfd509885ad:~$ bash bin/merge-report.sh 
+admin@i-064072bfd509885ad:~$ ./agent/check.sh
+OK
+```
+
+...and the task is complete. I'm a bit puzzled why it's rated as "Medium" difficulty, even though the actual fix is one line and the information to solve it hides in a single man page. Well, I guess it took me less time than the previous one because I wasn't trying to write a one-script-to-solve-them-all.
 
 ---
 
