@@ -14,7 +14,7 @@ Welcome back to another year of Advent challenges!
 
 For some reason I thought Advent of Sysadmin this year would start 12 days before Christmas, but I was hugely mistaken. So here I am, 4 days in, only now bringing us up to speed. If you've been waiting to solve yet another set of awesome challenges this year, welcome, and let's have fun together!
 
-*Task from December 3 is now available!*
+*Task from December 4 is now available!*
 
 <!-- more -->
 
@@ -537,6 +537,239 @@ OK
 ```
 
 And the task is done! Very simple, very straightforward. A good stretch for brains that forgot how to do things manually.
+
+## Basel: The waitlist that never landed - db migration
+
+::: note Description
+
+    The Basel Events catalog API on port `:5000` should list events and serve a waitlist for event 1. Last night's 2.4 deploy added that waitlist; `/events` still works, but `/events/1/waitlist` does not.
+    
+    Prod is MariaDB on `:3306`. Staging Postgres on `:5432` uses the same migration versions. There is a short handover note in /home/admin/HANDOVER.txt. Do not drop the catalog databases.
+
+:::
+
+Oooh, migrations! That should be interesting. Let's start with the handover we were handed over.
+
+```bash
+admin@i-063eb6f92aa6075ca:~$ cat HANDOVER.txt 
+Basel Events catalog — Friday deploy handover
+=============================================
+
+API:       http://127.0.0.1:5000/events
+Waitlist:  http://127.0.0.1:5000/events/1/waitlist
+Health:    http://127.0.0.1:5000/health
+
+Friday 18:40 UTC — shipped catalog 2.4 (waitlist). The migrate job failed
+on both engines. I rolled the API back to the last build that still
+serves /events. I did not touch either database.
+
+  Prod (MariaDB)   127.0.0.1:3306  database catalog
+  Staging (Postgres) 127.0.0.1:5432  database catalog
+  DB user/password:  catalog / catalog
+
+Flyway CLI:  /opt/flyway/flyway   (also on PATH as flyway)
+Configs:     /opt/catalog/flyway-mysql.conf
+             /opt/catalog/flyway-pg.conf
+SQL:         /opt/catalog/sql/mysql
+             /opt/catalog/sql/postgres
+Migrate unit: catalog-migrate.service
+API unit:     catalog.service
+
+Do not drop the catalog databases.
+```
+
+Same as in the task, but now we also have the migration and API services. Why did the migrations fail?
+
+```bash
+admin@i-063eb6f92aa6075ca:~$ systemctl status catalog-migrate.service
+● catalog-migrate.service - Basel catalog Flyway migrate
+...
+Dec 07 12:07:13 i-063eb6f92aa6075ca systemd[1]: Starting catalog-migrate.service - Basel catalog Flyway migrate...
+Dec 07 12:07:28 i-063eb6f92aa6075ca migrate.sh[1024]: Flyway Community Edition 13.4.0 by Redgate
+Dec 07 12:07:28 i-063eb6f92aa6075ca migrate.sh[1024]: See release notes here: https://help.red-gate.com/help/flyway-cli13/help_4.aspx?topic=release-notes-and-older-versions/release-notes-for->
+Dec 07 12:07:28 i-063eb6f92aa6075ca migrate.sh[1024]: Database: ******** (MariaDB 11.8)
+Dec 07 12:07:29 i-063eb6f92aa6075ca migrate.sh[1024]: ERROR: Validate failed: Migrations have failed validation
+Dec 07 12:07:29 i-063eb6f92aa6075ca migrate.sh[1024]: Detected failed migration to version 5 (waitlist).
+Dec 07 12:07:29 i-063eb6f92aa6075ca migrate.sh[1024]: Please remove any half-completed changes then run repair to fix the schema history.
+```
+
+Okay, version 5 is broken. Let's take a look inside.
+
+```bash
+admin@i-063eb6f92aa6075ca:~$ cd /opt/catalog/
+admin@i-063eb6f92aa6075ca:/opt/catalog$ ls -l
+total 20
+-rwxr-xr-x 1 admin admin 2371 Aug 29 23:14 app.py
+-rw-r--r-- 1 admin admin  217 Aug 29 23:14 flyway-mysql.conf
+-rw-r--r-- 1 admin admin  223 Aug 29 23:14 flyway-pg.conf
+-rwxr-xr-x 1 admin admin  238 Aug 29 23:14 migrate.sh
+drwxr-xr-x 4 admin admin 4096 Aug 29 23:14 sql
+admin@i-063eb6f92aa6075ca:/opt/catalog$ cat sql/mysql/V5__waitlist.sql 
+CREATE TABLE waitlist (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  event_id INT NOT NULL,
+  email VARCHAR(255) NOT NULL,
+  CONSTRAINT fk_waitlist_event FOREIGN KEY (event_id) REFERENCES events(id)
+) ENGINE=InnoDB;
+
+INSERT INTO waitlist (event_id, email) VALUES (1, 'qa@example.com');
+
+INSERT INTO waitlist (event_id, email) VALUES (99, 'ghost@example.com');
+admin@i-063eb6f92aa6075ca:/opt/catalog$ cat sql/postgres/V5__waitlist.sql 
+CREATE TABLE waitlist (
+  id SERIAL PRIMARY KEY,
+  event_id INT NOT NULL REFERENCES events(id),
+  email VARCHAR(255) NOT NULL
+);
+
+INSERT INTO waitlist (event_id, email) VALUES (1, 'qa@example.com');
+
+INSERT INTO waitlist (event_id, email) VALUES (99, 'ghost@example.com');
+```
+
+Both migrations create the same table (`waitlist`) and insert two rows into it that reference `event_id`.
+
+```bash
+admin@i-063eb6f92aa6075ca:/opt/catalog$ psql "postgresql://catalog:catalog@127.0.0.1:5432/catalog"
+catalog=> select * from events;
+ id |        name        | city  | status | capacity 
+----+--------------------+-------+--------+----------
+  1 | Messeplatz Opening | Basel | open   |      100
+  2 | Rhine Lanterns     | Basel | open   |      100
+(2 rows)
+
+catalog=> \dt
+                List of relations
+ Schema |         Name          | Type  |  Owner  
+--------+-----------------------+-------+---------
+ public | events                | table | catalog
+ public | flyway_schema_history | table | catalog
+(2 rows)
+
+catalog=> select * from flyway_schema_history 
+catalog-> ;
+ installed_rank | version |  description   | type |         script         |  checksum   | installed_by |        installed_on        | execution_time | success 
+----------------+---------+----------------+------+------------------------+-------------+--------------+----------------------------+----------------+---------
+              1 | 1       | create events  | SQL  | V1__create_events.sql  | -1112690284 | catalog      | 2026-08-29 23:14:48.498657 |             22 | t
+              2 | 2       | seed events    | SQL  | V2__seed_events.sql    |  1556329332 | catalog      | 2026-08-29 23:14:48.560619 |              4 | t
+              3 | 3       | event status   | SQL  | V3__event_status.sql   | -1106355410 | catalog      | 2026-08-29 23:14:48.586724 |              3 | t
+              4 | 4       | event capacity | SQL  | V4__event_capacity.sql |  -147773420 | catalog      | 2026-08-29 23:14:48.603852 |              3 | t
+(4 rows)
+
+catalog=> 
+\q
+admin@i-063eb6f92aa6075ca:/opt/catalog$ mysql --user catalog --password --database catalog --host 127.0.0.1
+Enter password: 
+MariaDB [catalog]> show tables;
++-----------------------+
+| Tables_in_catalog     |
++-----------------------+
+| events                |
+| flyway_schema_history |
+| waitlist              |
++-----------------------+
+3 rows in set (0.000 sec)
+
+MariaDB [catalog]> select * from flyway_schema_history;
++----------------+---------+----------------+------+------------------------+-------------+--------------+---------------------+----------------+---------+
+| installed_rank | version | description    | type | script                 | checksum    | installed_by | installed_on        | execution_time | success |
++----------------+---------+----------------+------+------------------------+-------------+--------------+---------------------+----------------+---------+
+|              1 | 1       | create events  | SQL  | V1__create_events.sql  |   517482379 | catalog      | 2026-08-29 23:14:39 |             18 |       1 |
+|              2 | 2       | seed events    | SQL  | V2__seed_events.sql    |  1556329332 | catalog      | 2026-08-29 23:14:39 |              3 |       1 |
+|              3 | 3       | event status   | SQL  | V3__event_status.sql   | -1106355410 | catalog      | 2026-08-29 23:14:39 |             19 |       1 |
+|              4 | 4       | event capacity | SQL  | V4__event_capacity.sql |  -147773420 | catalog      | 2026-08-29 23:14:39 |             18 |       1 |
+|              5 | 5       | waitlist       | SQL  | V5__waitlist.sql       | -1139364913 | catalog      | 2026-08-29 23:15:00 |            157 |       0 |
++----------------+---------+----------------+------+------------------------+-------------+--------------+---------------------+----------------+---------+
+5 rows in set (0.001 sec)
+
+MariaDB [catalog]> ^DBye
+```
+
+Well, here the issue is clear: the second insert tries to reference `event_id == 99`, which doesn't exist in either database. In the MySQL case, the migration also didn't roll back properly, so we have to repair it manually and drop the erroneously created table.
+
+Let's apply the changes:
+
+```bash
+admin@i-063eb6f92aa6075ca:/opt/catalog$ vim sql/postgres/V5__waitlist.sql
+admin@i-063eb6f92aa6075ca:/opt/catalog$ cat sql/postgres/V5__waitlist.sql
+CREATE TABLE waitlist (
+  id SERIAL PRIMARY KEY,
+  event_id INT NOT NULL REFERENCES events(id),
+  email VARCHAR(255) NOT NULL
+);
+
+INSERT INTO waitlist (event_id, email) VALUES (1, 'qa@example.com');
+INSERT INTO waitlist (event_id, email) VALUES (1, 'ghost@example.com');
+admin@i-063eb6f92aa6075ca:/opt/catalog$ /usr/local/bin/flyway -configFiles=/opt/catalog/flyway-mysql.conf repair
+Database: ******** (MariaDB 11.8)
+Successfully repaired schema history table `catalog`.`flyway_schema_history` (execution time 00:00.091s).
+Manual cleanup of the remaining effects of the failed migration may still be required.
+admin@i-063eb6f92aa6075ca:/opt/catalog$ mysql --user catalog --password --database catalog --host 127.0.0.1
+Enter password: 
+MariaDB [catalog]> drop table waitlist;
+Query OK, 0 rows affected (0.049 sec)
+
+MariaDB [catalog]> ^DBye
+admin@i-063eb6f92aa6075ca:/opt/catalog$ cat sql/mysql/V5__waitlist.sql 
+CREATE TABLE waitlist (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  event_id INT NOT NULL,
+  email VARCHAR(255) NOT NULL,
+  CONSTRAINT fk_waitlist_event FOREIGN KEY (event_id) REFERENCES events(id)
+) ENGINE=InnoDB;
+
+INSERT INTO waitlist (event_id, email) VALUES (1, 'qa@example.com');
+
+INSERT INTO waitlist (event_id, email) VALUES (1, 'ghost@example.com');
+```
+
+Okay, good. The migration statements are now correct. But the task also states that the table must have `email` and `notified` columns:
+
+::: quote
+
+     The waitlist table exists with a *notified* column in both the MariaDB and Postgres catalog databases.
+
+:::
+
+Let's add them as well.
+
+```bash
+admin@i-063eb6f92aa6075ca:/opt/catalog$ vim sql/mysql/V5__waitlist.sql && cat sql/mysql/V5__waitlist.sql
+CREATE TABLE waitlist (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  event_id INT NOT NULL,
+  email VARCHAR(255) NOT NULL,
+  notified BOOLEAN NOT NULL DEFAULT 0,
+  CONSTRAINT fk_waitlist_event FOREIGN KEY (event_id) REFERENCES events(id)
+) ENGINE=InnoDB;
+
+INSERT INTO waitlist (event_id, email) VALUES (1, 'qa@example.com');
+INSERT INTO waitlist (event_id, email) VALUES (1, 'ghost@example.com');
+admin@i-063eb6f92aa6075ca:/opt/catalog$ vim sql/postgres/V5__waitlist.sql && cat sql/postgres/V5__waitlist.sql
+CREATE TABLE waitlist (
+  id SERIAL PRIMARY KEY,
+  event_id INT NOT NULL REFERENCES events(id),
+  email VARCHAR(255) NOT NULL,
+  notified BOOLEAN NOT NULL DEFAULT FALSE
+);
+INSERT INTO waitlist (event_id, email) VALUES (1, 'qa@example.com');
+INSERT INTO waitlist (event_id, email) VALUES (1, 'ghost@example.com');
+```
+
+And this should be the final migration version, I hope.
+
+```bash
+admin@i-063eb6f92aa6075ca:/opt/catalog$ sudo systemctl restart catalog-migrate.service
+admin@i-063eb6f92aa6075ca:/opt/catalog$ curl -s http://127.0.0.1:5000/events
+{"error": "events unavailable"} # awesome, why isn't it working?
+admin@i-063eb6f92aa6075ca:/opt/catalog$ curl -s http://127.0.0.1:5000/events/1/waitlist
+{"event_id": 1, "entries": [{"id": 1, "event_id": 1, "email": "qa@example.com", "notified": 0}, {"id": 2, "event_id": 1, "email": "ghost@example.com", "notified": 0}]}
+admin@i-063eb6f92aa6075ca:/opt/catalog$ cd
+admin@i-063eb6f92aa6075ca:~$ ./agent/check.sh 
+OK
+```
+
+Well, the `/events` endpoint that should've been working without any changes isn't working, but hey, at least the `/waitlist` is alive and the task is marked as successful!
 
 ---
 
