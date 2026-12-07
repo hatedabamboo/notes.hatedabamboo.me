@@ -14,7 +14,7 @@ Welcome back to another year of Advent challenges!
 
 For some reason I thought Advent of Sysadmin this year would start 12 days before Christmas, but I was hugely mistaken. So here I am, 4 days in, only now bringing us up to speed. If you've been waiting to solve yet another set of awesome challenges this year, welcome, and let's have fun together!
 
-*Task from December 4 is now available!*
+*Task from December 5 is now available!*
 
 <!-- more -->
 
@@ -770,6 +770,160 @@ OK
 ```
 
 Well, the `/events` endpoint that should've been working without any changes isn't working, but hey, at least the `/waitlist` is alive and the task is marked as successful!
+
+## Valletta: SSL Certs expiring within 30 days
+
+::: note Description
+
+    Your TLS inventory lives in */home/admin/certs/* (PEM files and a few non-cert decoys).
+    
+    List every certificate that is **already expired** or will expire within the **next 30 days**. Write one name per line to */home/admin/expiring.txt* (just the name).
+    
+    A name may be the file basename (with or without `.pem`), or the certificate CN. Order does not matter; blank lines and extra spaces are fine.
+
+:::
+
+This task looks like good old bash scripting. I wonder if in the end I will be able to write a gigantic one-liner to solve it! Let's dive in.
+
+We're given a directory of PEM certificates.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~$ ls -l
+total 12
+-rw-r--r-- 1 admin admin  368 Nov 29 22:49 README.txt
+drwxr-xr-x 2 admin admin 4096 Nov 29 22:49 agent
+drwxr-xr-x 2 admin admin 4096 Dec  7 12:59 certs
+-rw-r--r-- 1 admin admin    0 Nov 29 22:49 expiring.txt
+admin@i-0acb0e988c9c10e5f:~$ cd certs/
+admin@i-0acb0e988c9c10e5f:~/certs$ ls -l
+total 56
+-rw-r--r-- 1 admin admin 1143 Dec  7 12:59 api-edge.pem
+-rw-r--r-- 1 admin admin 1147 Dec  7 12:59 billing-gw.pem
+-rw-r--r-- 1 admin admin 1147 Dec  7 12:59 cdn-origin.pem
+-rw-r--r-- 1 admin admin 1139 Dec  7 12:59 db-repl.pem
+-rw-r--r-- 1 admin admin 1054 Dec  7 12:59 legacy-portal.pem
+-rw-r--r-- 1 admin admin 1139 Dec  7 12:59 mail-mx.pem
+-rw-r--r-- 1 admin admin 1704 Dec  7 12:59 orphan.key
+-rw-r--r-- 1 admin admin  903 Dec  7 12:59 pending.csr
+-rw-r--r-- 1 admin admin   11 Dec  7 12:59 readme.txt
+-rw-r--r-- 1 admin admin 1119 Dec  7 12:59 root-ca-lab.pem
+-rw-r--r-- 1 admin admin 1151 Dec  7 12:59 staging-web.pem
+-rw-r--r-- 1 admin admin   59 Dec  7 12:59 truncated.pem
+-rw-r--r-- 1 admin admin 1139 Dec  7 12:59 vpn-gw.pem
+-rw-r--r-- 1 admin admin 1139 Dec  7 12:59 wildcard-apps.pem
+```
+
+Some chaff is already visible: non-PEM files, a `.txt` file, and something called "truncated". We will get rid of them and fetch only the necessary data.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ date -d "$(openssl x509 -in db-repl.pem -dates -noout 2>/dev/null | grep notAfter | awk -F'=' '{print $2}')" 
+Sun Mar  7 12:59:51 UTC 2027
+```
+
+The powerful `date` command allows us to convert datetime strings into Unix time, so we can do calculations between two values:
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ date -d "$(openssl x509 -in db-repl.pem -dates -noout 2>/dev/null | grep notAfter | awk -F'=' '{print $2}')" +%s
+1804424391
+```
+
+With this knowledge, we can calculate whether the certificate will expire in a month.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ DAYS="$(date -d 'now + 30 days' +%s)"
+admin@i-0acb0e988c9c10e5f:~/certs$ echo $DAYS
+1799240820
+admin@i-0acb0e988c9c10e5f:~/certs$ test=$(date -d "$(openssl x509 -in api-edge.pem -dates -noout | grep notAfter | awk -F'=' '{print $2}')" +%s)
+admin@i-0acb0e988c9c10e5f:~/certs$ echo $(( ($DAYS - $test) / 86400 ))
+23
+admin@i-0acb0e988c9c10e5f:~/certs$ if [ "$(( ($DAYS - $test) / 86400 ))" -lt 30 ]; then echo EXPIRING; fi
+EXPIRING
+```
+
+Perfect. Now let's wrap it all in a nice loop.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ MONTH="$(date -d 'now + 30 days' +%s)"; for cert in $(ls *pem | grep -v truncated); do expiration=$(date -d "$(openssl x509 -in $cert -noout -enddate | awk -F'=' '{print $2}')" +%s); if [ "$(( ($MONTH - $expiration) / 86400 ))" -lt 30 ]; then echo "$cert expires in $(( ($MONTH - $expiration) / 86400 )) days"; fi; done
+api-edge.pem expires in 23 days
+billing-gw.pem expires in 16 days
+cdn-origin.pem expires in -14 days
+db-repl.pem expires in -59 days
+mail-mx.pem expires in -29 days
+root-ca-lab.pem expires in -334 days
+staging-web.pem expires in 2 days
+vpn-gw.pem expires in 9 days
+wildcard-apps.pem expires in -369 days
+```
+
+Hmm. That's not what I was expecting. Negative values mean that the expiration date is more than 30 days away. We have to account for that too.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ MONTH="$(date -d 'now + 30 days' +%s)"; for cert in $(ls *pem | grep -v truncated); do expiration=$(date -d "$(openssl x509 -in $cert -noout -enddate | awk -F'=' '{print $2}')" +%s); if [[ "$(( ($MONTH - $expiration) / 86400 ))" -lt 30 && "$(( ($MONTH - $expiration) / 86400 ))" -gt 0 ]]; then echo "$cert expires in $(( ($MONTH - $expiration) / 86400 )) days"; fi; done
+api-edge.pem expires in 23 days
+billing-gw.pem expires in 16 days
+staging-web.pem expires in 2 days
+vpn-gw.pem expires in 9 days
+```
+
+Perfect! And finally wrap it up into `expiring.txt`.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ MONTH="$(date -d 'now + 30 days' +%s)"; for cert in $(ls *pem | grep -v truncated); do expiration=$(date -d "$(openssl x509 -in $cert -noout -enddate | awk -F'=' '{print $2}')" +%s); if [[ "$(( ($MONTH - $expiration) / 86400 ))" -lt 30 && "$(( ($MONTH - $expiration) / 86400 ))" -gt 0 ]]; then echo $cert >> ../expiring.txt; fi; done
+admin@i-0acb0e988c9c10e5f:~/certs$ cat ../expiring.txt 
+api-edge.pem
+billing-gw.pem
+staging-web.pem
+vpn-gw.pem
+admin@i-0acb0e988c9c10e5f:~/certs$ ../agent/check.sh 
+NO
+```
+
+Not perfect. Did we miss something? Let's look at the actual dates.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ for cert in $(ls *pem | grep -v truncated); do echo -n "$(openssl x509 -in $cert -enddate -noout) $cert"; echo ; done
+notAfter=Dec 14 13:32:44 2026 GMT api-edge.pem
+notAfter=Dec 21 13:32:44 2026 GMT billing-gw.pem
+notAfter=Jan 21 13:32:44 2027 GMT cdn-origin.pem
+notAfter=Mar  7 13:32:44 2027 GMT db-repl.pem
+notAfter=Jun  1 00:00:00 2020 GMT legacy-portal.pem
+notAfter=Feb  5 13:32:44 2027 GMT mail-mx.pem
+notAfter=Dec  7 13:32:44 2027 GMT root-ca-lab.pem
+notAfter=Jan  4 13:32:44 2027 GMT staging-web.pem
+notAfter=Dec 28 13:32:44 2026 GMT vpn-gw.pem
+notAfter=Jan 11 13:32:44 2028 GMT wildcard-apps.pem
+```
+
+Turns out `legacy-portal.pem` expired like a century ago (in a different lifetime for sure), but our script didn't catch it. Why I wonder.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ date -d "$(openssl x509 -in legacy-portal.pem -noout -enddate | awk -F'=' '{print $2}')" +%s
+1590969600
+admin@i-0acb0e988c9c10e5f:~/certs$ echo $(( ($MONTH - 1590969600) / 86400 ))
+2410
+admin@i-0acb0e988c9c10e5f:~/certs$ if [ "$(( ($MONTH - 1590969600) / 86400 ))" -lt 30 ]; echo EXPIRED; fi
+admin@i-0acb0e988c9c10e5f:~/certs$ if [ "$(( ($MONTH - 1590969600) / 86400 ))" -lt 30 ]; then echo EXPIRED; fi
+```
+
+Well, yeah, six years is definitely longer than 30 days. Let's change the calculation technique.
+
+```bash
+admin@i-0acb0e988c9c10e5f:~/certs$ > ../expiring.txt; MONTH="$(date -d 'now + 30 days' +%s)"; for cert in $(ls *pem | grep -v truncated); do expiration=$(date -d "$(openssl x509 -in $cert -noout -enddate | awk -F'=' '{print $2}')" +%s); if [[ "$(( ($expiration - $MONTH) / 86400 ))" -lt 30 && "$(( ($MONTH - $expiration) / 86400 ))" -gt 0 ]]; then echo $cert >> ../expiring.txt; fi; done
+admin@i-0acb0e988c9c10e5f:~/certs$ ../agent/check.sh 
+OK
+```
+
+Hurray!
+
+The final one-liner to solve the task is:
+
+```bash
+admin@i-0acb0e988c9c10e5f:~$ MONTH="$(date -d 'now + 30 days' +%s)"; for cert in $(ls certs/*pem | grep -v truncated); do expiration=$(date -d "$(openssl x509 -in $cert -noout -enddate | awk -F'=' '{print $2}')" +%s); if [[ "$(( ($expiration - $MONTH) / 86400 ))" -lt 30 && "$(( ($MONTH - $expiration) / 86400 ))" -gt 0 ]]; then echo ${cert##*/} >> expiring.txt; fi; done
+```
+
+It solves the task in ~1-2 seconds. That is much, much faster than the time I spent writing this section of the article while trying to automate the solution as much as possible.
+
+Yeah, so after I finished writing the task solution, I found out that `openssl` has a parameter called `-checkend X`, which tells you whether the certificate will expire within X seconds. Yeah, who needs documentation anyway when you can brute force your way in with a 300+ character bash script.
 
 ---
 
