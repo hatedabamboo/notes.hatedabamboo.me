@@ -6,6 +6,7 @@ tags:
   - docker
   - linux
   - redis
+  - ssl
   - troubleshooting
 layout: layouts/post.njk
 permalink: /advent-of-sysadmin-2026/
