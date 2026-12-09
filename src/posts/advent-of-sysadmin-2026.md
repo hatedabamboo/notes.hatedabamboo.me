@@ -16,7 +16,7 @@ Welcome back to another year of Advent challenges!
 
 For some reason I thought Advent of Sysadmin this year would start 12 days before Christmas, but I was hugely mistaken. So here I am, 4 days in, only now bringing us up to speed. If you've been waiting to solve yet another set of awesome challenges this year, welcome, and let's have fun together!
 
-*Task from December 7 is now available!*
+*Task from December 8 is now available!*
 
 <!-- more -->
 
@@ -1121,6 +1121,160 @@ OK
 ```
 
 Ahoj! That's another task done! Very simple, and very much pleasant because of that.
+
+## Sofia: Status file stuck on maintenance
+
+::: note Description
+
+    Ops runs a oneshot unit `status-fetch` that should copy the live status page at `http://127.0.0.1/` into */home/admin/site-status.txt*.
+    
+    The site itself looks fine, but the file still does not show the expected `ALL SYSTEMS GO` line. Fix the fetcher and re-run it so the file matches the page.
+
+:::
+
+Another easy task this week. I'm all for that! Let's dive deep into systemd units and see what's broken there.
+
+```bash
+admin@i-00c4d32411b4d5e35:~$ systemctl status status-fetch
+○ status-fetch.service - Fetch Acme site status into site-status.txt
+     Loaded: loaded (/etc/systemd/system/status-fetch.service; enabled; preset: enabled)
+     Active: inactive (dead) since Wed 2026-12-09 15:16:31 UTC; 18s ago
+ Invocation: f766b464e56f434396e63a82da90ecad
+    Process: 828 ExecStart=/usr/local/bin/status-fetch.sh (code=exited, status=0/SUCCESS)
+   Main PID: 828 (code=exited, status=0/SUCCESS)
+   Mem peak: 9.4M
+        CPU: 45ms
+
+Dec 09 15:16:30 i-00c4d32411b4d5e35 systemd[1]: Starting status-fetch.service - Fetch Acme site status into site-status.txt...
+Dec 09 15:16:31 i-00c4d32411b4d5e35 systemd[1]: status-fetch.service: Deactivated successfully.
+Dec 09 15:16:31 i-00c4d32411b4d5e35 systemd[1]: Finished status-fetch.service - Fetch Acme site status into site-status.txt.
+admin@i-00c4d32411b4d5e35:~$ systemctl cat status-fetch
+# /etc/systemd/system/status-fetch.service
+[Unit]
+Description=Fetch Acme site status into site-status.txt
+After=network.target nginx.service sofia-decoy.service
+Wants=nginx.service sofia-decoy.service
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/default/status-fetch
+ExecStart=/usr/local/bin/status-fetch.sh
+
+[Install]
+WantedBy=multi-user.target
+admin@i-00c4d32411b4d5e35:~$ cat /usr/local/bin/status-fetch.sh
+#!/bin/bash
+set -euo pipefail
+OUT=/home/admin/site-status.txt
+TMP=$(mktemp)
+trap 'rm -f "$TMP"' EXIT
+if curl -sS --max-time 5 -o "$TMP" http://status.acme.local/; then
+  cp "$TMP" "$OUT"
+else
+  printf 'FETCH FAILED\n' > "$OUT"
+fi
+chown admin:admin "$OUT"
+chmod 0644 "$OUT"
+admin@i-00c4d32411b4d5e35:~$ curl http://127.0.0.1/
+ALL SYSTEMS GO
+admin@i-00c4d32411b4d5e35:~$ host status.acme.local
+status.acme.local is an alias for localhost.
+localhost has address 127.0.0.1
+localhost has IPv6 address ::1
+admin@i-00c4d32411b4d5e35:~$ curl http://status.acme.local/
+ALL SYSTEMS GO
+admin@i-00c4d32411b4d5e35:~$ bash -x /usr/local/bin/status-fetch.sh
++ set -euo pipefail
++ OUT=/home/admin/site-status.txt
+++ mktemp
++ TMP=/tmp/tmp.atEEZo0JqA
++ trap 'rm -f "$TMP"' EXIT
++ curl -sS --max-time 5 -o /tmp/tmp.atEEZo0JqA http://status.acme.local/
++ cp /tmp/tmp.atEEZo0JqA /home/admin/site-status.txt
++ chown admin:admin /home/admin/site-status.txt
++ chmod 0644 /home/admin/site-status.txt
++ rm -f /tmp/tmp.atEEZo0JqA
+admin@i-00c4d32411b4d5e35:~$ cat /home/admin/site-status.txt
+ALL SYSTEMS GO
+admin@i-00c4d32411b4d5e35:~$ ./agent/check.sh 
+OK
+```
+
+An attentive reader would notice that I didn't change anything in this session copy-paste. That's because I actually didn't change anything, nothing at all. I showed the status of the unit, checked what the script does, tried to get the localhost webpage, checked the domain resolution, and executed the script, waiting for it to fail at some point, but it didn't. And after I did nothing, the task was completed successfully. I mean, I do love it when admin magic comes into play, but here I was expecting AT LEAST some things to do! I do love me some shell time.
+
+So I went another round with this task, and I found the actual problem with my solution. I executed the script directly, and that was fine, because the script was never the problem. The systemd unit had the `EnvironmentFile` parameter, and this was the real culprit:
+
+```bash
+admin@i-00c4d32411b4d5e35:~$ systemctl cat status-fetch
+# /etc/systemd/system/status-fetch.service
+[Unit]
+Description=Fetch Acme site status into site-status.txt
+After=network.target nginx.service sofia-decoy.service
+Wants=nginx.service sofia-decoy.service
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/default/status-fetch
+ExecStart=/usr/local/bin/status-fetch.sh
+
+[Install]
+WantedBy=multi-user.target
+admin@i-00c4d32411b4d5e35:~$ cat /etc/default/status-fetch
+http_proxy=http://127.0.0.1:8888
+https_proxy=http://127.0.0.1:8888
+HTTP_PROXY=http://127.0.0.1:8888
+HTTPS_PROXY=http://127.0.0.1:8888
+admin@i-00c4d32411b4d5e35:~$ sudo ss -ntupl | grep 8888
+tcp   LISTEN 0      5             127.0.0.1:8888      0.0.0.0:*    users:(("python3",pid=760,fd=3))                                            
+admin@i-00c4d32411b4d5e35:~$ ps aux | grep 760
+root         760  0.0  3.9  27952 18036 ?        Ss   15:22   0:00 /usr/bin/python3 /usr/local/libexec/sofia-decoy.py
+root         796  0.0  0.5   5208  2704 ttyS0    Ss+  15:22   0:00 /sbin/agetty -o -- \u --noreset --noclear --keep-baud 115200,57600,38400,9600 - vt220
+admin       1009  0.0  0.4   4064  2192 pts/0    S<+  15:24   0:00 grep 760
+admin@i-00c4d32411b4d5e35:~$ cat /usr/local/libexec/sofia-decoy.py
+#!/usr/bin/env python3
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+BODY = b"UNDER MAINTENANCE\n"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(BODY)))
+        self.end_headers()
+        self.wfile.write(BODY)
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(BODY)))
+        self.end_headers()
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+if __name__ == "__main__":
+    HTTPServer(("127.0.0.1", 8888), Handler).serve_forever()
+```
+
+There it is! The systemd unit sets an HTTP proxy to a Python server, which listens on port 8888 and returns the `UNDER MAINTENANCE` string instead of the correct webpage. Let's get rid of it and see if it helps.
+
+```bash
+admin@i-00c4d32411b4d5e35:~$ echo | sudo tee /etc/default/status-fetch
+admin@i-00c4d32411b4d5e35:~$ sudo cat /etc/default/status-fetch
+
+admin@i-00c4d32411b4d5e35:~$ sudo systemctl restart status-fetch
+admin@i-00c4d32411b4d5e35:~$ cat site-status.txt 
+ALL SYSTEMS GO
+admin@i-00c4d32411b4d5e35:~$ ./agent/check.sh 
+OK
+```
+
+It's funny how I went in the wrong direction initially and didn't even find the issue on the first try. Does this make me a good engineer or a bad engineer? I don't know. Probably neither.
 
 ---
 
