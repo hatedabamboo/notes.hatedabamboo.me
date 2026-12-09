@@ -1047,6 +1047,80 @@ OK
 
 ...and the task is complete. I'm a bit puzzled why it's rated as "Medium" difficulty, even though the actual fix is one line and the information to solve it hides in a single man page. Well, I guess it took me less time than the previous one because I wasn't trying to write a one-script-to-solve-them-all.
 
+## Bratislava: PostgreSQL won't accept connections
+
+::: note Description
+
+    After last night's crash, PostgreSQL (systemd unit `bratislava-db`) should be serving database `bratislava` on localhost, but clients cannot connect.
+    
+    When the database is healthy, this returns `ahoj`:
+    `sudo -u postgres psql -d bratislava -tAc "SELECT message FROM greeting"`
+    
+    Make that work again.
+
+:::
+
+You make that work again! Oh, right, I forgot I'm not talking to a clanker. Let's figure out why the DB has stopped accepting connections!
+
+```bash
+admin@i-0a4b7c6936ce7d801:~$ systemctl status bratislava-db.service 
+× bratislava-db.service - Bratislava PostgreSQL server
+     Loaded: loaded (/etc/systemd/system/bratislava-db.service; enabled; preset: enabled)
+     Active: failed (Result: exit-code) since Wed 2026-12-09 14:56:29 UTC; 19s ago
+...
+Dec 09 14:56:29 i-0a4b7c6936ce7d801 systemd[1]: Starting bratislava-db.service - Bratislava PostgreSQL server...
+Dec 09 14:56:29 i-0a4b7c6936ce7d801 systemd[1]: Started bratislava-db.service - Bratislava PostgreSQL server.
+Dec 09 14:56:29 i-0a4b7c6936ce7d801 postgres[777]: 2026-12-09 14:56:29.379 UTC [777] FATAL:  lock file "postmaster.pid" is empty
+Dec 09 14:56:29 i-0a4b7c6936ce7d801 postgres[777]: 2026-12-09 14:56:29.379 UTC [777] HINT:  Either another server is starting, or the lock file is the remnant of a previous server startup cra>
+Dec 09 14:56:29 i-0a4b7c6936ce7d801 systemd[1]: bratislava-db.service: Main process exited, code=exited, status=1/FAILURE
+Dec 09 14:56:29 i-0a4b7c6936ce7d801 systemd[1]: bratislava-db.service: Failed with result 'exit-code'.
+```
+
+The unit log tells us that the lockfile is empty, possibly because of the latest crash. Well, since the lockfile should contain the PID of the running process and it's currently empty, let's find it and delete it.
+
+```bash
+admin@i-0a4b7c6936ce7d801:/srv/bratislava$ sudo find /var -type f -name postmaster.pid
+```
+
+Hmm, not in `/var`. Where are you then?
+
+```bash
+admin@i-0a4b7c6936ce7d801:/srv/bratislava$ cd /usr/lib/
+admin@i-0a4b7c6936ce7d801:/usr/lib$ sudo find . -type f -name postmaster.pid
+admin@i-0a4b7c6936ce7d801:~$ cd /
+admin@i-0a4b7c6936ce7d801:/$ sudo find . -type f -name postmaster.pid
+find: ‘./proc/1455’: No such file or directory
+./srv/bratislava/pgdata/postmaster.pid
+admin@i-0a4b7c6936ce7d801:/$ cat ./srv/bratislava/pgdata/postmaster.pid
+cat: ./srv/bratislava/pgdata/postmaster.pid: Permission denied
+# I will never get used ti running commands with sudo
+admin@i-0a4b7c6936ce7d801:/$ sudo !!
+sudo cat ./srv/bratislava/pgdata/postmaster.pid
+```
+
+There it is! Empty, exactly as we were told. Only one step remains: delete it and restart the DB.
+
+```bash
+admin@i-0a4b7c6936ce7d801:/$ sudo rm ./srv/bratislava/pgdata/postmaster.pid
+admin@i-0a4b7c6936ce7d801:/$ sudo systemctl restart bratislava-db.service 
+admin@i-0a4b7c6936ce7d801:/$ journalctl -feu bratislava-db.service 
+...
+Dec 09 15:01:03 i-0a4b7c6936ce7d801 systemd[1]: Started bratislava-db.service - Bratislava PostgreSQL server.
+Dec 09 15:01:03 i-0a4b7c6936ce7d801 postgres[1631]: 2026-12-09 15:01:03.057 UTC [1631] LOG:  starting PostgreSQL 17.12 (Debian 17.12-0+deb13u1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+Dec 09 15:01:03 i-0a4b7c6936ce7d801 postgres[1631]: 2026-12-09 15:01:03.059 UTC [1631] LOG:  listening on IPv6 address "::1", port 5432
+Dec 09 15:01:03 i-0a4b7c6936ce7d801 postgres[1631]: 2026-12-09 15:01:03.059 UTC [1631] LOG:  listening on IPv4 address "127.0.0.1", port 5432
+Dec 09 15:01:03 i-0a4b7c6936ce7d801 postgres[1631]: 2026-12-09 15:01:03.060 UTC [1631] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+Dec 09 15:01:03 i-0a4b7c6936ce7d801 postgres[1634]: 2026-12-09 15:01:03.066 UTC [1634] LOG:  database system was shut down at 2026-11-30 00:42:51 UTC
+Dec 09 15:01:03 i-0a4b7c6936ce7d801 postgres[1631]: 2026-12-09 15:01:03.077 UTC [1631] LOG:  database system is ready to accept connections
+^C
+admin@i-0a4b7c6936ce7d801:/$ sudo -u postgres psql -d bratislava -tAc "SELECT message FROM greeting" 
+ahoj
+admin@i-0a4b7c6936ce7d801:/$ ~/agent/check.sh 
+OK
+```
+
+Ahoj! That's another task done! Very simple, and very much pleasant because of that.
+
 ---
 
 <p style="text-align: center; margin: 24px 0 24px 0;"><a href="mailto:reply@hatedabamboo.me?subject=Reply%20to%3A%20Advent%20of%20Sysadmin%202026">Reply to this post ✉️</a></p>
