@@ -5,6 +5,7 @@ tags:
   - aws
   - docker
   - linux
+  - postgres
   - redis
   - ssl
   - troubleshooting
