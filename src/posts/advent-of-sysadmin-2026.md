@@ -1276,6 +1276,92 @@ OK
 
 It's funny how I went in the wrong direction initially and didn't even find the issue on the first try. Does this make me a good engineer or a bad engineer? I don't know. Probably neither.
 
+## Split: SQLite locked under concurrent writes
+
+::: note Description
+
+    A small Go ledger service stores rows in SQLite at */opt/ledger/ledger.db*. Concurrent goroutine writers often fail with database lock errors.
+    
+    Probe: `curl -s http://127.0.0.1:5001/stress?n=30`
+    You want `fail=0` (all inserts succeed). Source is */opt/ledger/main.go*; after editing, run */opt/ledger/rebuild.sh* (or `go build` + `systemctl restart ledger`).
+    
+    NOTE: the SQLite driver for Go used in the ledger code is [modernc.org/sqlite>](https://pkg.go.dev/modernc.org/sqlite#hdr-Connecting_to_a_database). To connect to a database, the code is `db, err := sql.Open("sqlite", dsnURI)`, where The dsnURI is a plain file name or a "file:" URI, either optionally followed by '?' and query parameters. This is used in line 23 of */opt/ledger/main.go*.
+
+:::
+
+Oh fuck me, I didn't sign up for this shit. Is this Advent of Sysadmin or Advent of Code? I come here every evening to degrade and to dick around in the terminal, not to read and write Golang code (even though I like it). Oh well, you talk the talk, you gotta walk the walk. 
+
+And so I got into the task. It took me almost 2 full time limits (almost 40 minutes) and 2 clues to figure out what was expected. Most of this time went into searching the documentation, figuring out the correct parameters, and, unfortunately, looking at the clues, because my understanding was not enough and I couldn't figure out the required solution.
+
+The first breadcrumb is in the task description itself: "*To connect to a database, the code is `db, err := sql.Open("sqlite", dsnURI)`, where The dsnURI is a plain file name or a "file:" URI, either optionally followed by '?' and query parameters.*" It implies that the current connection string is not enough and may be changed. If we look at the connection function, we see another breadcrumb.
+
+
+```go
+func openDB(path string) (*sql.DB, error) {
+        // Concurrent writers hit "database is locked" with the default setup.
+        // Set SQLite PRAGMAs on the DSN so every pooled connection gets them.
+        dsn := path
+
+        db, err := sql.Open("sqlite", dsn)
+        if err != nil {
+                return nil, err
+        }
+        ...
+}
+```
+
+So what is PRAGMA? [PRAGMA](https://sqlite.org/pragma.html) is an SQLite-native setting that can modify either the executed query or the connection settings. The second case is exactly what we're looking for. Looking through the SQLite documentation, we can find several PRAGMAs that may or may not be relevant to our case: `locking_mode` and `journal_mode`. And here was the first implementation caveat: how do you translate an SQL statement `PRAGMA main.locking_mode = NORMAL;` into a DSN-format string? A little bit more searching showed me that the way to do so is not unlike passing arguments via a URL: `?_pragma=main.locking_mode=NORMAL&_pragma=journal_mode=WAL`. Neat!
+
+And so I started experimenting. For debug purposes (because every, and I mean *every*, rebuild didn't crash, which made me very suspicious) I also added `log.Printf()` to see what the actual connection string for the daemon is.
+
+```go
+func openDB(path string) (*sql.DB, error) {
+        // Concurrent writers hit "database is locked" with the default setup.
+        // Set SQLite PRAGMAs on the DSN so every pooled connection gets them.
+        dsn := "file://" + path + "?_pragma=locking_mode=NORMAL"
+
+        db, err := sql.Open("sqlite", dsn)
+        log.Printf("dsn = %s", dsn)
+        if err != nil {
+                return nil, err
+        }
+        ...
+}
+```
+
+After each change to the `openDB()` function, I ran `bash ./rebuild.sh` and `curl -s http://127.0.0.1:5001/stress?n=30` only to see the same unfortunate results:
+
+
+```bash
+admin@i-0d0f56c7bd708f870:/opt/ledger$ vim main.go 
+admin@i-0d0f56c7bd708f870:/opt/ledger$ bash ./rebuild.sh 
+admin@i-0d0f56c7bd708f870:/opt/ledger$ curl -s http://127.0.0.1:5001/stress?n=30
+{"fail":28,"ms":7,"n":30,"ok":2}
+```
+
+And so I tried. I tried both `locking_mode` settings and `journal_mode=WAL`. It was unsuccessful. This is where I turned to the clues in the task. Turns out I was on the right track, but only halfway. The correct combination included `journal_mode` and `busy_timeout`. So I continued to experiment. Millisecond timeouts failed. Second timeouts also failed. This time, luckily, they failed because my syntax was wrong. Fixing the syntax and setting the proper timeout value resulted in a successful task execution.
+
+```bash
+OKadmin@i-0d0f56c7bd708f870:/opt/ledger$ cat main.go 
+...
+func openDB(path string) (*sql.DB, error) {
+        // Concurrent writers hit "database is locked" with the default setup.
+        // Set SQLite PRAGMAs on the DSN so every pooled connection gets them.
+        dsn := "file://" + path + "?_pragma=journal_mode=WAL&_pragma=busy_timeout=5000"
+
+        db, err := sql.Open("sqlite", dsn)
+        log.Printf("dsn = %s", dsn)
+        if err != nil {
+                return nil, err
+...
+admin@i-0d0f56c7bd708f870:/opt/ledger$ curl -s http://127.0.0.1:5001/stress?n=30
+{"fail":0,"ms":739,"n":30,"ok":30}
+admin@i-0d0f56c7bd708f870:/opt/ledger$ ~/agent/check.sh
+OK
+```
+
+Man, I would never have done it by myself, and I still feel slightly disappointed that I used the clues to solve the task. The only thought that calms me is that I'm not a coder and I've never written anything that connects to SQLite.
+
 ---
 
 <p style="text-align: center; margin: 24px 0 24px 0;"><a href="mailto:reply@hatedabamboo.me?subject=Reply%20to%3A%20Advent%20of%20Sysadmin%202026">Reply to this post ✉️</a></p>
